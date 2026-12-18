@@ -33,6 +33,10 @@ $sf = [Environment]::GetFolderPath('Startup')
 $lnk = if ($sf) { Join-Path $sf 'Claude Agent Pager.lnk' } else { $null }
 if ($lnk -and (Test-Path $lnk)) { Remove-Item $lnk -Force; Write-Host "Removed from Windows startup" }
 
+# ---- "agent-pager" terminal command ----
+$control = Join-Path $PSScriptRoot 'scripts\control.ps1'
+if ((Test-Path (Join-Path $target 'bin')) -and (Test-Path $control)) { & $control remove-terminal }
+
 # ---- files ----
 if (-not $KeepData -and (Test-Path $target)) {
     Start-Sleep -Milliseconds 500

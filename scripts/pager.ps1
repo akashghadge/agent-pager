@@ -70,7 +70,7 @@ function Show-Toast([string]$title, [string]$body) {
           <TextBlock x:Name="Summary" Foreground="#999" FontSize="12" VerticalAlignment="Center"/>
         </StackPanel>
         <Button x:Name="BtnMin" Grid.Column="1" Content="&#x2013;" Width="22" Height="20" Margin="4,0,0,0" Background="Transparent" Foreground="#AAA" BorderThickness="0" Cursor="Hand" ToolTip="Collapse / expand"/>
-        <Button x:Name="BtnClose" Grid.Column="2" Content="&#x2715;" Width="22" Height="20" Background="Transparent" Foreground="#AAA" BorderThickness="0" Cursor="Hand" ToolTip="Quit (stays closed until you next sign in to Windows; run start-pager.vbs to reopen)"/>
+        <Button x:Name="BtnClose" Grid.Column="2" Content="&#x2715;" Width="22" Height="20" Background="Transparent" Foreground="#AAA" BorderThickness="0" Cursor="Hand" ToolTip="Quit (stays closed until you next sign in to Windows; type /agent-pager:open in Claude to reopen)"/>
       </Grid>
       <Border x:Name="ReturnBar" Visibility="Collapsed" CornerRadius="7" Background="#404C9AFF" Padding="8,5,5,5" Margin="0,8,0,0">
         <Grid>
@@ -482,6 +482,7 @@ using System; using System.Runtime.InteropServices;
 public static class PagerKeys {
     [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
     [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr h, int id);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern uint RegisterWindowMessage(string name);
 }
 '@
 function ConvertTo-HotKey([string]$spec) {
@@ -516,6 +517,8 @@ function Invoke-Jump {
 function Invoke-Toggle {
     if ($win.IsVisible) { $win.Hide() } else { $win.Show(); $win.Topmost = $true }
 }
+# sent by control.ps1 ("agent-pager open") when the window is already running
+$script:showMsg = [int][PagerKeys]::RegisterWindowMessage('ClaudeAgentPagerShow')
 $script:hkStatus = @()
 $win.Add_SourceInitialized({
     $h = (New-Object System.Windows.Interop.WindowInteropHelper $win).Handle
@@ -532,6 +535,9 @@ $win.Add_SourceInitialized({
         if ($msg -eq 0x0312) {   # WM_HOTKEY
             $handled.Value = $true
             try { if ($wParam.ToInt32() -eq 1) { Invoke-Jump } elseif ($wParam.ToInt32() -eq 2) { Invoke-Toggle } } catch {}
+        } elseif ($msg -eq $script:showMsg) {
+            $handled.Value = $true
+            try { $script:collapsed = $false; $win.Show(); $win.Topmost = $true; Update-View } catch {}
         }
         return [IntPtr]::Zero
     })

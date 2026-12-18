@@ -21,8 +21,26 @@ app and in terminals, and tells you when one **finishes** or **needs you**.
 - **Right-click a row:** mark seen, hide, stop tracking this session, or stop tracking its folder.
 - **Right-click the header:** bring-me-back for every session, track everything again, open settings.
 - Follows you across Windows virtual desktops. Plays a sound on changes. Collapse it to a thin bar with **–**.
-- **✕ quits** the window, and it stays closed until you next sign in to Windows. To reopen it sooner,
-  double-click `scripts\start-pager.vbs`.
+- **✕ quits** the window, and it stays closed until you next sign in to Windows or open it yourself (see below).
+
+## Open and close it
+
+**In Claude** (terminal or desktop app, plugin install):
+
+| Type | Does |
+|---|---|
+| `/agent-pager:open` | Opens the window, or brings it back if it's hidden |
+| `/agent-pager:close` | Closes it until you next sign in to Windows, like **✕** |
+
+**In a plain terminal:** run this once (plugin install), then open a new terminal:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.claude\plugins\marketplaces\agent-pager\scripts\control.ps1" setup-terminal
+```
+
+From then on, `agent-pager open` and `agent-pager close` work in any terminal. This adds one folder to
+your user PATH; `uninstall.ps1` removes it, or run the same command with `remove-terminal`.
+For a manual install, use `$env:USERPROFILE\.claude\agent-pager\control.ps1` as the path.
 
 ## Install: option A, as a Claude Code plugin (recommended)
 
@@ -36,15 +54,15 @@ claude plugin install agent-pager@agent-pager
 Or paste the prompt from [PROMPT.md](PROMPT.md) into Claude Code and let Claude do it.
 Start a new Claude session and the window opens by itself.
 
-**Update:** run the two commands below, then close the window with **✕** and reopen it with
-`start-pager.vbs` (see below), because an open window keeps running the old version.
+**Update:** run the two commands below, then start a new Claude session and type
+`/agent-pager:close` and `/agent-pager:open`, because an open window keeps running the old version.
 
 ```powershell
 claude plugin marketplace update agent-pager
 claude plugin update agent-pager@agent-pager
 ```
 
-The plugin's files, including `scripts\start-pager.vbs` and `uninstall.ps1`, are in
+The plugin's files, including `uninstall.ps1`, are in
 `%USERPROFILE%\.claude\plugins\marketplaces\agent-pager`.
 
 ## Install: option B, manual
@@ -102,6 +120,8 @@ Restart the window after editing.
 .claude-plugin/plugin.json       plugin manifest
 .claude-plugin/marketplace.json  lets "claude plugin marketplace add" find it
 hooks/hooks.json                 the Claude Code hooks (plugin install)
+commands/open.md, close.md        the /agent-pager:open and /agent-pager:close commands
+scripts/control.ps1              opens and closes the window, sets up the terminal command
 scripts/hook.ps1                 records each session's state
 scripts/pager.ps1                the window
 scripts/start-pager.vbs          opens the window without a console
