@@ -197,7 +197,7 @@ function Update-Bell {
     $SnoozeText.Visibility = if ($on) { 'Visible' } else { 'Collapsed' }
     $BtnBell.Tag = $on
     $BtnBell.Content = [string][char]$(if ($on) { 0xE7ED } else { 0xEA8F })
-    $BtnBell.Foreground = Brush $(if ($on) { '#FFB020' } else { '#AAAAAA' })
+    $BtnBell.Foreground = Brush $(if ($on) { '#FFB61E' } else { '#C5CBEA' })
     $BtnBell.ToolTip = if ($on) { 'Alerts are quiet. Click to turn them back on.' } else { 'Quiet for 30 minutes (right-click the header for more choices)' }
 }
 
@@ -225,11 +225,20 @@ function Show-Toast([string]$title, [string]$body) {
 [xml]$xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Claude Agent Pager" Width="360" SizeToContent="Height"
+        Title="Claude Agent Pager" Width="300" SizeToContent="Height"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
-        Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize" FontFamily="Segoe UI">
+        Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize" FontFamily="Segoe UI Variable Display, Segoe UI">
+  <Window.Resources>
+    <Style TargetType="Button"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+      <Grid><Border Background="{TemplateBinding Background}" CornerRadius="6"/><Border x:Name="Glow" Background="White" CornerRadius="6" Opacity="0"/>
+        <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/></Grid>
+      <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Glow" Property="Opacity" Value="0.16"/></Trigger></ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter></Style>
+    <Style TargetType="ScrollBar"><Setter Property="Width" Value="7"/><Setter Property="MinWidth" Value="7"/><Setter Property="Opacity" Value="0.45"/></Style>
+  </Window.Resources>
   <StackPanel>
-  <Canvas x:Name="Cat" Width="68" Height="37" HorizontalAlignment="Left" Margin="14,0,0,-3" Panel.ZIndex="1" Cursor="Hand" ToolTip="Click to pet">
+  <Canvas x:Name="Cat" Width="68" Height="37" HorizontalAlignment="Left" Margin="12,0,0,-2.5" Panel.ZIndex="1" Cursor="Hand" ToolTip="Click to pet">
+    <Canvas.LayoutTransform><ScaleTransform ScaleX="0.8" ScaleY="0.8"/></Canvas.LayoutTransform>
     <Canvas.RenderTransform><TranslateTransform x:Name="CatHop"/></Canvas.RenderTransform>
     <Canvas Canvas.Top="5">
       <Path Data="M53,29 C63,29 65,20 59,13" Stroke="#E08A3C" StrokeThickness="5" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
@@ -254,32 +263,33 @@ function Show-Toast([string]$title, [string]$body) {
       <TextBlock x:Name="CatMark" Canvas.Left="41" Canvas.Top="-4" FontSize="12" FontWeight="Bold"/>
     </Canvas>
   </Canvas>
-  <Border x:Name="Shell" CornerRadius="10" Background="#F21E1F24" BorderBrush="#33FFFFFF" BorderThickness="1" Padding="10,8,10,10">
+  <Border x:Name="Shell" CornerRadius="11" BorderBrush="#33FFFFFF" BorderThickness="1.5" Padding="7,6,7,3">
+    <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0.6,1"><GradientStop Color="#FB323B78" Offset="0"/><GradientStop Color="#FB1D2350" Offset="0.45"/><GradientStop Color="#FB141832" Offset="1"/></LinearGradientBrush></Border.Background>
     <StackPanel>
       <Grid x:Name="Header" Background="Transparent" Cursor="SizeAll">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <TextBlock x:Name="Caption" Text="Claude agents" Foreground="#EEE" FontWeight="SemiBold" FontSize="13" Margin="0,0,10,0"/>
-          <TextBlock x:Name="Summary" Foreground="#999" FontSize="12" VerticalAlignment="Center"/>
+          <TextBlock x:Name="Caption" Text="Agent Pager" Foreground="White" FontWeight="Bold" FontSize="12.5" VerticalAlignment="Center" Margin="2,0,7,0"/>
+          <StackPanel x:Name="Summary" Orientation="Horizontal" VerticalAlignment="Center"/>
         </StackPanel>
-        <Button x:Name="BtnBell" Grid.Column="1" FontFamily="Segoe MDL2 Assets" FontSize="11" Margin="4,0,0,0" Width="22" Height="20" Background="Transparent" Foreground="#AAA" BorderThickness="0" Cursor="Hand"/>
-        <Button x:Name="BtnGear" Grid.Column="2" Content="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="11" Width="22" Height="20" Background="Transparent" Foreground="#AAA" BorderThickness="0" Cursor="Hand" ToolTip="Settings"/>
-        <Button x:Name="BtnMin" Grid.Column="3" Content="&#x2013;" Width="22" Height="20" Background="Transparent" Foreground="#AAA" BorderThickness="0" Cursor="Hand" ToolTip="Collapse / expand"/>
-        <Button x:Name="BtnClose" Grid.Column="4" Content="&#x2715;" Width="22" Height="20" Background="Transparent" Foreground="#AAA" BorderThickness="0" Cursor="Hand" ToolTip="Quit (stays closed until you next sign in to Windows; type /agent-pager:open in Claude to reopen)"/>
+        <Button x:Name="BtnBell" Grid.Column="1" FontFamily="Segoe MDL2 Assets" FontSize="11" Margin="4,0,0,0" Width="20" Height="19" Background="Transparent" Foreground="#C5CBEA" BorderThickness="0" Cursor="Hand"/>
+        <Button x:Name="BtnGear" Grid.Column="2" Content="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="11" Width="20" Height="19" Background="Transparent" Foreground="#C5CBEA" BorderThickness="0" Cursor="Hand" ToolTip="Settings"/>
+        <Button x:Name="BtnMin" Grid.Column="3" Content="&#x2013;" Width="20" Height="19" Background="Transparent" Foreground="#C5CBEA" BorderThickness="0" Cursor="Hand" ToolTip="Collapse / expand"/>
+        <Button x:Name="BtnClose" Grid.Column="4" Content="&#x2715;" Width="20" Height="19" Background="Transparent" Foreground="#C5CBEA" BorderThickness="0" Cursor="Hand" ToolTip="Quit (stays closed until you next sign in to Windows; type /agent-pager:open in Claude to reopen)"/>
       </Grid>
-      <TextBlock x:Name="SnoozeText" Visibility="Collapsed" Foreground="#FFB020" FontSize="11" Margin="0,2,0,0"/>
-      <Border x:Name="ReturnBar" Visibility="Collapsed" CornerRadius="7" Background="#404C9AFF" Padding="8,5,5,5" Margin="0,8,0,0">
+      <TextBlock x:Name="SnoozeText" Visibility="Collapsed" Foreground="#FFD27A" FontSize="10.5" Margin="2,3,0,0"/>
+      <Border x:Name="ReturnBar" Visibility="Collapsed" CornerRadius="8" Background="#FF3D6BFF" Padding="8,4,4,4" Margin="0,5,0,0">
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBlock x:Name="ReturnText" Foreground="#EEE" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-          <Button x:Name="BtnGoNow" Grid.Column="1" Content="Go now" Margin="6,0,0,0" Padding="8,1" Background="#4C9AFF" Foreground="White" BorderThickness="0" Cursor="Hand"/>
-          <Button x:Name="BtnCancelReturn" Grid.Column="2" Content="Cancel" Margin="4,0,0,0" Padding="8,1" Background="#33FFFFFF" Foreground="#EEE" BorderThickness="0" Cursor="Hand"/>
+          <TextBlock x:Name="ReturnText" Foreground="White" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+          <Button x:Name="BtnGoNow" Grid.Column="1" Content="Go now" Margin="6,0,0,0" Padding="7,2" FontSize="11" Background="White" Foreground="#2443B8" FontWeight="SemiBold" BorderThickness="0" Cursor="Hand"/>
+          <Button x:Name="BtnCancelReturn" Grid.Column="2" Content="Cancel" Margin="4,0,0,0" Padding="7,2" FontSize="11" Background="#33FFFFFF" Foreground="White" BorderThickness="0" Cursor="Hand"/>
         </Grid>
       </Border>
-      <StackPanel x:Name="List" Margin="0,8,0,0"/>
-      <TextBlock x:Name="Empty" Text="No active sessions. Give Claude a task and go do something else." Foreground="#777" FontSize="11.5" TextWrapping="Wrap" Margin="0,8,0,0"/>
+      <ScrollViewer MaxHeight="290" Margin="0,6,0,0" VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel x:Name="List"/></ScrollViewer>
+      <TextBlock x:Name="Empty" Text="No active sessions" Foreground="#B4BCE3" FontSize="11.5" Margin="2,0,0,4"/>
     </StackPanel>
   </Border>
   </StackPanel>
@@ -334,11 +344,23 @@ $win.Add_SizeChanged({ param($s, $e)
 
 $bc = New-Object System.Windows.Media.BrushConverter
 $brushes = @{}
+function Grad([string]$from, [string]$to, [double]$angle) {
+    $k = "$from>$to@$angle"
+    if (-not $brushes[$k]) {
+        $cc = [System.Windows.Media.ColorConverter]
+        $b = New-Object System.Windows.Media.LinearGradientBrush($cc::ConvertFromString($from), $cc::ConvertFromString($to), $angle); $b.Freeze(); $brushes[$k] = $b
+    }
+    return $brushes[$k]
+}
 function Brush([string]$hex) {
     if (-not $brushes[$hex]) { $b = $bc.ConvertFromString($hex); $b.Freeze(); $brushes[$hex] = $b }
     return $brushes[$hex]
 }
-$colors = @{ needs = '#FFB020'; error = '#FF5C5C'; done = '#3DDC84'; working = '#4C9AFF'; stopped = '#9AA0A6'; idle = '#777777' }
+$colors = @{ needs = '#FFB61E'; error = '#FF5470'; done = '#2FE39B'; working = '#57A8FF'; stopped = '#A9B0D3'; idle = '#8C94C0' }
+# lighter versions for text on a row tinted with the same colour
+$textOn = @{ needs = '#FFDB8F'; error = '#FFB3C0'; done = '#C9F7E3'; working = '#BFDDFF'; stopped = '#B4BCE3'; idle = '#B4BCE3' }
+# symbols from the Windows icon font
+$icons  = @{ needs = 0xE8BD; error = 0xE711; done = 0xE73E; working = 0xE712; stopped = 0xE71A; idle = 0xE708 }
 $labels = @{ needs = 'Needs you'; error = 'Stopped by an error'; done = 'Done'; working = 'Working'; stopped = 'You stopped it'; idle = 'Idle' }
 $order  = @{ needs = 0; error = 1; done = 2; working = 3; stopped = 4; idle = 5 }
 $alerting = 'needs', 'error', 'done'   # states that call you back
@@ -473,7 +495,7 @@ function Update-ReturnBar {
     $left = [math]::Ceiling(($script:pending.at - (Get-Date)).TotalSeconds)
     if ($left -le 0) { Complete-Return $script:pending.s; Update-View; return }
     $what = switch ($script:pending.s.eff) { 'needs' { 'needs you' } 'error' { 'stopped' } default { 'is done' } }
-    $ReturnText.Text = "$([char]0x21A9) '$($script:pending.s.label)' $what - opening in ${left}s"
+    $ReturnText.Text = "${left}s  $($script:pending.s.label) $what"
     $ReturnBar.Visibility = 'Visible'
 }
 
@@ -663,50 +685,63 @@ function New-Row($s) {
     $c = $colors[$s.eff]
     $acked = ($script:seen[$s.session_id] -eq $s.since)
     $row = New-Object System.Windows.Controls.Border
-    $row.CornerRadius = 7; $row.Padding = '8,6,6,6'; $row.Margin = '0,0,0,5'; $row.Cursor = 'Hand'
-    $row.Background = Brush $(if ($acked) { '#14FFFFFF' } else { switch ($s.eff) { 'needs' { '#33FFB020' } 'error' { '#33FF5C5C' } 'done' { '#223DDC84' } default { '#14FFFFFF' } } })
-    $row.ToolTip = "$($s.prompt)`n$($s.cwd)`nClick: open session  -  Right-click: more options"
+    $row.CornerRadius = 8; $row.Margin = '0,0,0,3'; $row.Cursor = 'Hand'; $row.BorderThickness = 1
+    $hex = $c.Substring(1)
+    $loud = -not $acked -and $s.eff -in $alerting   # something new for you: strong colour
+    $slim = -not $loud -and $s.eff -notin 'working', 'needs'   # nothing to do here: one line is enough
+    $row.Padding = if ($slim) { '6,2,6,3' } else { '6,4,6,5' }
+    $edge = Brush $(if ($loud) { "#99$hex" } else { '#1FFFFFFF' })
+    $row.BorderBrush = $edge
+    $row.Add_MouseEnter({ param($sender, $e) $sender.BorderBrush = Brush '#B3FFFFFF' })
+    $row.Add_MouseLeave({ param($sender, $e) $sender.BorderBrush = $sender.Child.Tag })
+    $row.Background = if ($loud) { Grad "#70$hex" "#26$hex" 0 } elseif ($s.eff -eq 'working') { Grad "#40$hex" "#14$hex" 0 } else { Brush '#17FFFFFF' }
+    $where = switch ($s.source) { 'claude-desktop' { 'app' } 'claude-vscode' { 'editor' } default { 'terminal' } }
+    $detail = if ($s.eff -in $alerting -and $s.message) { $s.message } elseif ($s.eff -eq 'working' -and $s.step) { $s.step } else { $labels[$s.eff] }
+    if ($s.eff -eq 'done' -and [int]$s.background -gt 0) { $detail = "$([int]$s.background) still running $([char]0x00B7) $detail" }
+    $row.ToolTip = "$($s.prompt)`n$detail`n$($s.cwd) ($where)`nClick: open session  -  Right-click: more options"
 
     $g = New-Object System.Windows.Controls.Grid
+    $g.Tag = $edge
     foreach ($w in 'Auto', '*', 'Auto') { $cd = New-Object System.Windows.Controls.ColumnDefinition; $cd.Width = $w; $g.ColumnDefinitions.Add($cd) }
 
-    $dot = New-Object System.Windows.Shapes.Ellipse
-    $dot.Width = 9; $dot.Height = 9; $dot.Fill = Brush $c; $dot.Margin = '0,5,9,0'; $dot.VerticalAlignment = 'Top'
+    $dot = New-Object System.Windows.Controls.Border
+    $size = if ($slim) { 16 } else { 24 }
+    $dot.Width = $size; $dot.Height = $size; $dot.CornerRadius = $size / 2; $dot.VerticalAlignment = 'Center'
+    $dot.Margin = if ($slim) { '4,0,12,0' } else { '0,0,8,0' }
+    $dot.Background = if ($s.eff -in 'stopped', 'idle') { Brush "#40$hex" } else { Brush $c }
+    $ic = New-Object System.Windows.Controls.TextBlock
+    $ic.Text = [string][char]$icons[$s.eff]; $ic.FontFamily = 'Segoe MDL2 Assets'; $ic.FontSize = if ($slim) { 8 } else { 11 }
+    $ic.Foreground = Brush $(if ($s.eff -in 'stopped', 'idle') { '#D5DAF5' } else { '#141832' })
+    $ic.HorizontalAlignment = 'Center'; $ic.VerticalAlignment = 'Center'
+    $dot.Child = $ic
     [System.Windows.Controls.Grid]::SetColumn($dot, 0); $g.Children.Add($dot) | Out-Null
 
     $sp = New-Object System.Windows.Controls.StackPanel
     $t1 = New-Object System.Windows.Controls.TextBlock
-    $t1.Text = $s.label; $t1.Foreground = Brush '#EEEEEE'; $t1.FontSize = 12.5; $t1.TextTrimming = 'CharacterEllipsis'
-    if (-not $acked -and $s.eff -in $alerting) { $t1.FontWeight = 'SemiBold' }
+    $t1.Text = $s.label; $t1.Foreground = Brush $(if ($slim) { '#C5CBEA' } else { '#FFFFFF' }); $t1.FontSize = if ($slim) { 11.5 } else { 12.5 }; $t1.VerticalAlignment = 'Center'; $t1.TextTrimming = 'CharacterEllipsis'
+    $t1.FontWeight = if ($loud) { 'Bold' } elseif ($slim) { 'Normal' } else { 'SemiBold' }
     $t2 = New-Object System.Windows.Controls.TextBlock
-    $where = switch ($s.source) { 'claude-desktop' { 'app' } 'claude-vscode' { 'editor' } default { 'terminal' } }
-    $detail = if ($s.eff -in $alerting -and $s.message) { $s.message } elseif ($s.eff -eq 'working' -and $s.step) { $s.step } else { $labels[$s.eff] }
-    # detail: the result / question / current step, up to two lines
+    # the result / question / current step; the rest is in the tooltip
     $t2.Text = $detail
-    $t2.Foreground = Brush $(if ($s.eff -in 'needs', 'error') { $c } elseif ($s.eff -eq 'done') { '#C8C8C8' } else { '#9A9A9A' })
-    $t2.FontSize = 11; $t2.TextWrapping = 'Wrap'; $t2.TextTrimming = 'CharacterEllipsis'; $t2.MaxHeight = 30; $t2.Margin = '0,1,0,0'
-    $t3 = New-Object System.Windows.Controls.TextBlock
-    $t3.Text = "$(Split-Path $s.cwd -Leaf)  $([char]0x00B7)  $where"; $t3.Foreground = Brush '#6E6E6E'; $t3.FontSize = 10; $t3.TextTrimming = 'CharacterEllipsis'
-    $sp.Children.Add($t1) | Out-Null; $sp.Children.Add($t2) | Out-Null; $sp.Children.Add($t3) | Out-Null
-    if ($s.eff -eq 'done' -and [int]$s.background -gt 0) {
-        $t4 = New-Object System.Windows.Controls.TextBlock
-        $t4.Text = "$([int]$s.background) still running in background"; $t4.Foreground = Brush $colors.working; $t4.FontSize = 10.5
-        $sp.Children.Insert(2, $t4)
-    }
+    $t2.Foreground = Brush $textOn[$s.eff]
+    $t2.FontSize = 11; $t2.TextTrimming = 'CharacterEllipsis'
+    $sp.VerticalAlignment = 'Center'
+    [void]$sp.Children.Add($t1)
+    if (-not $slim) { [void]$sp.Children.Add($t2) }
     [System.Windows.Controls.Grid]::SetColumn($sp, 1); $g.Children.Add($sp) | Out-Null
 
     $right = New-Object System.Windows.Controls.StackPanel
-    $right.Margin = '8,0,0,0'; $right.HorizontalAlignment = 'Right'
+    $right.Margin = '6,0,0,0'; $right.HorizontalAlignment = 'Right'; $right.VerticalAlignment = 'Center'; $right.Orientation = 'Horizontal'
     $age = New-Object System.Windows.Controls.TextBlock
-    $age.Text = Format-Age $s.sinceDt; $age.Foreground = Brush '#888'; $age.FontSize = 11; $age.HorizontalAlignment = 'Right'; $age.Margin = '0,1,0,0'
+    $age.Text = Format-Age $s.sinceDt; $age.Foreground = Brush '#C5CBEA'; $age.FontSize = 10.5; $age.VerticalAlignment = 'Center'; $age.Margin = '0,0,5,0'
     # "bring me back" toggle: when on, the pager opens this session for you when it finishes or needs you
     $on = Test-AutoReturn $s
     $ret = New-Object System.Windows.Controls.Border
-    $ret.CornerRadius = 4; $ret.Padding = '4,0,4,1'; $ret.Margin = '0,3,0,0'; $ret.HorizontalAlignment = 'Right'; $ret.Cursor = 'Hand'
-    $ret.Background = Brush $(if ($on) { '#334C9AFF' } else { '#00000000' })
+    $ret.CornerRadius = 6; $ret.Padding = '5,0,5,1'; $ret.VerticalAlignment = 'Center'; $ret.Cursor = 'Hand'
+    $ret.Background = Brush $(if ($on) { '#FF3D6BFF' } else { '#1FFFFFFF' })
     $ret.ToolTip = if ($on) { 'Bring me back: ON - opens this session when it finishes or needs you. Click to turn off.' } else { 'Bring me back: off. Click so this session opens for you when it finishes or needs you.' }
     $rt = New-Object System.Windows.Controls.TextBlock
-    $rt.Text = [string][char]0x21A9; $rt.FontSize = 13; $rt.Foreground = Brush $(if ($on) { '#4C9AFF' } else { '#555555' })
+    $rt.Text = [string][char]0x21A9; $rt.FontSize = 11; $rt.Foreground = Brush $(if ($on) { '#FFFFFF' } else { '#A7AFD8' })
     $ret.Child = $rt; $ret.Tag = $s
     $ret.Add_MouseLeftButtonUp({ param($sender, $e)
         $e.Handled = $true   # don't also open the session
@@ -746,7 +781,7 @@ $catFrames = @{
     joy     = @( (120, 'happy', $heart, 0, -14, 4, 4, 5), (120, 'happy', $heart, 0, 4, 0, 0, 0), (120, 'happy', $heart, 0, -14, 4, 4, 5), (120, 'happy', $heart, 0, 4, 0, 0, 0),
                  (120, 'happy', $heart, 0, -14, 4, 4, 5), (900, 'happy', $heart, 0, 0, 0, 0, 0) )
 }
-$catColor = @{ '!' = '#FFB020'; 'z' = '#9AA0A6'; $heart = '#FF6B81'; '' = '#FFFFFF' }
+$catColor = @{ '!' = '#FFB61E'; 'z' = '#B4BCE3'; $heart = '#FF6B81'; '' = '#FFFFFF' }
 $script:catMood = ''; $script:catStep = 0; $script:catJoy = $false
 $catTimer = New-Object System.Windows.Threading.DispatcherTimer
 function Show-CatFrame {
@@ -814,17 +849,27 @@ function Update-View {
     $n = @{ needs = 0; error = 0; done = 0; working = 0; stopped = 0; idle = 0 }
     foreach ($s in $all) { $n[$s.eff]++ }
     $parts = @()
-    if ($n.needs)   { $parts += "$($n.needs) need you" }
-    if ($n.error)   { $parts += "$($n.error) failed" }
-    if ($n.working) { $parts += "$($n.working) working" }
-    if ($n.done)    { $parts += "$($n.done) done" }
-    $Summary.Text = $parts -join " $([char]0x00B7) "
-    $Caption.Visibility = if ($parts.Count -gt 2) { 'Collapsed' } else { 'Visible' }   # make room
-    $Summary.Foreground = Brush $(if ($n.needs) { $colors.needs } elseif ($n.error) { $colors.error } else { '#999999' })
-    $Shell.BorderBrush = Brush $(if ($n.needs) { '#AAFFB020' } elseif ($n.error) { '#AAFF5C5C' } else { '#33FFFFFF' })
+    foreach ($k in 'needs', 'error', 'working', 'done') { if ($n[$k]) { $parts += "$k|$($n[$k]) $(@{ needs = 'need you'; error = 'failed'; working = 'working'; done = 'done' }[$k])" } }
+    $key = $parts -join ','
+    if ($Summary.Tag -ne $key) {
+        $Summary.Tag = $key
+        $Summary.Children.Clear()
+        foreach ($p in $parts) {
+            $state, $text = $p -split '\|'
+            $chip = New-Object System.Windows.Controls.Border
+            $chip.CornerRadius = 8; $chip.Padding = '6,0,6,1'; $chip.Margin = '0,0,3,0'; $chip.ToolTip = $text; $chip.Background = Brush $colors[$state]
+            $ct = New-Object System.Windows.Controls.TextBlock
+            $ct.Text = if ($parts.Count -gt 2) { ($text -split ' ')[0] } else { $text }
+            [System.Windows.Automation.AutomationProperties]::SetName($ct, $text)
+            $ct.FontSize = 10.5; $ct.FontWeight = 'SemiBold'; $ct.Foreground = Brush '#141832'
+            $chip.Child = $ct; [void]$Summary.Children.Add($chip)
+        }
+    }
+    $Caption.Visibility = if ($parts.Count -gt 1) { 'Collapsed' } else { 'Visible' }   # make room
+    $Shell.BorderBrush = if ($n.needs) { Grad '#FFFFB61E' '#66FF7A3D' 45 } elseif ($n.error) { Grad '#FFFF5470' '#66B03DFF' 45 } else { Grad '#B37C8CFF' '#402FE3C8' 45 }
 
     # Rebuild the rows only when something visible changed: a rebuild every tick closes
-    # tooltips you're hovering and restarts the pulsing dots.
+    # tooltips you're hovering.
     $sig = [string]$script:collapsed + '|' + (@($all | ForEach-Object {
         $on = Test-AutoReturn $_
         $acked = $script:seen[$_.session_id] -eq $_.since
@@ -950,11 +995,17 @@ function Show-Settings {
     [xml]$x = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Agent Pager settings" Width="430" SizeToContent="Height" ResizeMode="NoResize" Topmost="True"
-        WindowStartupLocation="CenterScreen" Background="#1E1F24" FontFamily="Segoe UI" FontSize="12.5" TextElement.Foreground="#EEEEEE">
+        WindowStartupLocation="CenterScreen" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12.5" TextElement.Foreground="#FFFFFF">
+  <Window.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0.6,1"><GradientStop Color="#FF323B78" Offset="0"/><GradientStop Color="#FF1D2350" Offset="0.45"/><GradientStop Color="#FF141832" Offset="1"/></LinearGradientBrush></Window.Background>
   <Window.Resources>
+    <Style TargetType="Button"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+      <Grid><Border Background="{TemplateBinding Background}" CornerRadius="6"/><Border x:Name="Glow" Background="White" CornerRadius="6" Opacity="0"/>
+        <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/></Grid>
+      <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Glow" Property="Opacity" Value="0.16"/></Trigger></ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter></Style>
     <Style TargetType="CheckBox"><Setter Property="Foreground" Value="#EEEEEE"/><Setter Property="Margin" Value="0,4"/></Style>
-    <Style TargetType="TextBox"><Setter Property="Background" Value="#2B2D34"/><Setter Property="Foreground" Value="#EEEEEE"/><Setter Property="CaretBrush" Value="#EEEEEE"/><Setter Property="BorderBrush" Value="#55FFFFFF"/><Setter Property="Padding" Value="4,2"/></Style>
-    <Style x:Key="Head" TargetType="TextBlock"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="#9AB8FF"/><Setter Property="Margin" Value="0,10,0,4"/></Style>
+    <Style TargetType="TextBox"><Setter Property="Background" Value="#141832"/><Setter Property="Foreground" Value="#FFFFFF"/><Setter Property="CaretBrush" Value="#EEEEEE"/><Setter Property="BorderBrush" Value="#55FFFFFF"/><Setter Property="Padding" Value="4,2"/></Style>
+    <Style x:Key="Head" TargetType="TextBlock"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="#FFC861"/><Setter Property="FontSize" Value="13"/><Setter Property="Margin" Value="0,10,0,4"/></Style>
     <Style x:Key="Lab" TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/></Style>
   </Window.Resources>
   <StackPanel Margin="18,8,18,16">
@@ -975,10 +1026,10 @@ function Show-Settings {
     <DockPanel Margin="0,4"><TextBox x:Name="hotkey_toggle" DockPanel.Dock="Right" Width="160" AutomationProperties.Name="Shortcut: show or hide the window"/><TextBlock Style="{StaticResource Lab}" Text="Show or hide the window"/></DockPanel>
     <TextBlock Style="{StaticResource Head}" Text="Folders to ignore (one per line)"/>
     <TextBox x:Name="ignore_folders" AcceptsReturn="True" Height="58" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="Folders to ignore"/>
-    <TextBlock x:Name="Problem" Foreground="#FF8A8A" TextWrapping="Wrap" Margin="0,8,0,0"/>
+    <TextBlock x:Name="Problem" Foreground="#FFB3C0" TextWrapping="Wrap" Margin="0,8,0,0"/>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
-      <Button x:Name="Save" Content="Save" IsDefault="True" Width="80" Padding="0,4" Background="#2F6FD0" Foreground="White" BorderThickness="0"/>
-      <Button x:Name="Cancel" Content="Cancel" IsCancel="True" Width="80" Padding="0,4" Margin="8,0,0,0" Background="#3A3C44" Foreground="#EEEEEE" BorderThickness="0"/>
+      <Button x:Name="Save" Content="Save" IsDefault="True" Width="80" Padding="0,6" Background="#3D6BFF" Foreground="White" FontWeight="SemiBold" BorderThickness="0"/>
+      <Button x:Name="Cancel" Content="Cancel" IsCancel="True" Width="80" Padding="0,6" Margin="8,0,0,0" Background="#33FFFFFF" Foreground="#FFFFFF" BorderThickness="0"/>
     </StackPanel>
   </StackPanel>
 </Window>
