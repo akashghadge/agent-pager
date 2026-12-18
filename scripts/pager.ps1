@@ -146,6 +146,7 @@ function New-DefaultConfig {
         snooze_until           = ''       # no sounds, pop-ups or bring-me-back until then; 'off' = until turned back on
         hide_after_hours       = 12       # hide sessions untouched this long
         start_collapsed        = $false
+        show_cat               = $true    # the cat on top of the window
         auto_start_pager       = $true    # plugin: open this window whenever a Claude session starts
         ignore_folders         = @()      # sessions in these folders (and below) are never tracked
         hotkey_jump            = 'Ctrl+Alt+J'   # open the session that has waited longest for you
@@ -227,6 +228,32 @@ function Show-Toast([string]$title, [string]$body) {
         Title="Claude Agent Pager" Width="360" SizeToContent="Height"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize" FontFamily="Segoe UI">
+  <StackPanel>
+  <Canvas x:Name="Cat" Width="68" Height="37" HorizontalAlignment="Left" Margin="14,0,0,-3" Panel.ZIndex="1" Cursor="Hand" ToolTip="Click to pet">
+    <Canvas.RenderTransform><TranslateTransform x:Name="CatHop"/></Canvas.RenderTransform>
+    <Canvas Canvas.Top="5">
+      <Path Data="M53,29 C63,29 65,20 59,13" Stroke="#E08A3C" StrokeThickness="5" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
+        <Path.RenderTransform><RotateTransform x:Name="CatTail" CenterX="54" CenterY="29"/></Path.RenderTransform>
+      </Path>
+      <Path Data="M15,32 C15,16 27,11 38,11 C50,11 57,20 57,32 Z" Fill="#F4A259"/>
+      <Path Data="M41,11.5 L40,17 M47,14 L45,19.5 M52,18.5 L49,23" Stroke="#D9823B" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+      <Canvas>
+        <Canvas.RenderTransform><TranslateTransform x:Name="CatHead"/></Canvas.RenderTransform>
+        <Polygon Points="7,14 8.5,1 18,7" Fill="#F4A259"/><Polygon Points="33,14 31.5,1 22,7" Fill="#F4A259"/>
+        <Polygon Points="10,9 10.5,4.5 14.5,7.5" Fill="#F7B8B0"/><Polygon Points="30,9 29.5,4.5 25.5,7.5" Fill="#F7B8B0"/>
+        <Ellipse Canvas.Left="5" Canvas.Top="5" Width="30" Height="23" Fill="#F7AE69"/>
+        <Path Data="M20,5.5 L20,9.5 M16,6.2 L16.6,9 M24,6.2 L23.4,9" Stroke="#D9823B" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+        <Ellipse Canvas.Left="14" Canvas.Top="17" Width="12" Height="8.5" Fill="#FFE9D2"/>
+        <Path x:Name="CatEyes" Stroke="#2B2D34" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+        <Path Data="M18.6,18 L21.4,18 L20,19.8 Z" Fill="#E0736B"/>
+        <Path Data="M20,19.8 Q18.6,22.4 17,21 M20,19.8 Q21.4,22.4 23,21" Stroke="#8A5A44" StrokeThickness="1"/>
+        <Path Data="M9.5,19 L3.5,18 M9.5,21 L4,22 M30.5,19 L36.5,18 M30.5,21 L36,22" Stroke="#B8FFFFFF" StrokeThickness="0.8"/>
+      </Canvas>
+      <Ellipse Canvas.Left="9" Canvas.Top="26.5" Width="9" Height="6.5" Fill="#FFE9D2"><Ellipse.RenderTransform><TranslateTransform x:Name="CatPawL"/></Ellipse.RenderTransform></Ellipse>
+      <Ellipse Canvas.Left="22" Canvas.Top="26.5" Width="9" Height="6.5" Fill="#FFE9D2"><Ellipse.RenderTransform><TranslateTransform x:Name="CatPawR"/></Ellipse.RenderTransform></Ellipse>
+      <TextBlock x:Name="CatMark" Canvas.Left="41" Canvas.Top="-4" FontSize="12" FontWeight="Bold"/>
+    </Canvas>
+  </Canvas>
   <Border x:Name="Shell" CornerRadius="10" Background="#F21E1F24" BorderBrush="#33FFFFFF" BorderThickness="1" Padding="10,8,10,10">
     <StackPanel>
       <Grid x:Name="Header" Background="Transparent" Cursor="SizeAll">
@@ -255,6 +282,7 @@ function Show-Toast([string]$title, [string]$body) {
       <TextBlock x:Name="Empty" Text="No active sessions. Give Claude a task and go do something else." Foreground="#777" FontSize="11.5" TextWrapping="Wrap" Margin="0,8,0,0"/>
     </StackPanel>
   </Border>
+  </StackPanel>
 </Window>
 '@
 $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
@@ -694,14 +722,80 @@ function New-Row($s) {
     return $row
 }
 
+# ---------- the cat ----------
+# It moves in short bursts and then sits still: every frame makes Windows redraw the whole
+# see-through window, so constant motion would cost a lot of CPU.
+$Cat = $win.FindName('Cat'); $CatMark = $win.FindName('CatMark'); $CatEyes = $win.FindName('CatEyes')
+$catPart = @{}; foreach ($n in 'Hop', 'Tail', 'Head', 'PawL', 'PawR') { $catPart[$n] = $win.FindName("Cat$n") }
+$catEyeShapes = @{
+    open  = 'M14,14 L14,15.6 M26,14 L26,15.6'
+    shut  = 'M12,15 Q14,17 16,15 M24,15 Q26,17 28,15'
+    happy = 'M12,16 Q14,12.6 16,16 M24,16 Q26,12.6 28,16'
+    cross = 'M12.4,13 L15.6,16.6 M15.6,13 L12.4,16.6 M24.4,13 L27.6,16.6 M27.6,13 L24.4,16.6'
+}
+foreach ($k in @($catEyeShapes.Keys)) { $g = [System.Windows.Media.Geometry]::Parse($catEyeShapes[$k]); $g.Freeze(); $catEyeShapes[$k] = $g }
+$heart = [string][char]0x2665
+# one frame: milliseconds, eyes, mark, head down, tail angle, left paw up, right paw up, hop
+$catFrames = @{
+    sleep   = @( (2400, 'shut', 'z', 3, 12, 0, 0, 0), (2400, 'shut', 'Z', 3.6, 12, 0, 0, 0) )
+    working = @( (150, 'open', '', 1, 0, 3, 0, 0), (150, 'open', '', 1, -6, 0, 3, 0), (150, 'open', '', 1, 0, 3, 0, 0), (150, 'open', '', 1, -6, 0, 3, 0),
+                 (150, 'open', '', 1, 0, 3, 0, 0), (2600, 'open', '', 0, 0, 0, 0, 0), (130, 'shut', '', 0, 0, 0, 0, 0), (1800, 'open', '', 0, 0, 0, 0, 0) )
+    needs   = @( (170, 'open', '!', 0, -8, 0, 16, 0), (170, 'open', '!', 0, 4, 0, 11, 0), (170, 'open', '!', 0, -8, 0, 16, 0), (170, 'open', '!', 0, 4, 0, 11, 0), (2200, 'open', '!', 0, 0, 0, 16, 0) )
+    error   = @( (120, 'cross', '!', 1, -14, 0, 0, 0), (120, 'cross', '!', 1, 6, 0, 0, 0), (120, 'cross', '!', 1, -14, 0, 0, 0), (3500, 'cross', '!', 2, 0, 0, 0, 0) )
+    done    = @( (160, 'happy', '', 0, -12, 0, 0, 0), (160, 'happy', '', 0, 6, 0, 0, 0), (160, 'happy', '', 0, -12, 0, 0, 0), (3800, 'happy', '', 0, 0, 0, 0, 0) )
+    joy     = @( (120, 'happy', $heart, 0, -14, 4, 4, 5), (120, 'happy', $heart, 0, 4, 0, 0, 0), (120, 'happy', $heart, 0, -14, 4, 4, 5), (120, 'happy', $heart, 0, 4, 0, 0, 0),
+                 (120, 'happy', $heart, 0, -14, 4, 4, 5), (900, 'happy', $heart, 0, 0, 0, 0, 0) )
+}
+$catColor = @{ '!' = '#FFB020'; 'z' = '#9AA0A6'; $heart = '#FF6B81'; '' = '#FFFFFF' }
+$script:catMood = ''; $script:catStep = 0; $script:catJoy = $false
+$catTimer = New-Object System.Windows.Threading.DispatcherTimer
+function Show-CatFrame {
+    $set = $catFrames[$(if ($script:catJoy) { 'joy' } else { $script:catMood })]
+    $f = $set[$script:catStep % $set.Count]
+    $CatEyes.Data = $catEyeShapes[$f[1]]
+    $CatMark.Text = $f[2]
+    $CatMark.Foreground = Brush $(if ($script:catMood -eq 'error' -and -not $script:catJoy) { $colors.error } else { $catColor[$f[2]] })
+    $catPart.Head.Y = $f[3]; $catPart.Tail.Angle = $f[4]; $catPart.PawL.Y = -$f[5]; $catPart.PawR.Y = -$f[6]; $catPart.Hop.Y = -$f[7]
+    $catTimer.Interval = [TimeSpan]::FromMilliseconds($f[0])
+}
+# runs only while the cat can be seen and Windows animations are on
+function Sync-CatTimer {
+    $run = $cfg.show_cat -and $win.IsVisible -and $script:catMood -and [System.Windows.SystemParameters]::ClientAreaAnimation
+    if ($run -and -not $catTimer.IsEnabled) { $catTimer.Start() } elseif (-not $run -and $catTimer.IsEnabled) { $catTimer.Stop() }
+}
+$catTimer.Add_Tick({
+    try {
+        $script:catStep++
+        if ($script:catJoy -and $script:catStep -ge $catFrames.joy.Count) { $script:catJoy = $false; $script:catStep = 0 }
+        Show-CatFrame
+    } catch { $catTimer.Stop() }
+})
+function Start-CatJoy {
+    if (-not [System.Windows.SystemParameters]::ClientAreaAnimation) { return }
+    $script:catJoy = $true; $script:catStep = 0; Show-CatFrame
+}
+function Update-Cat($all) {
+    $show = if ($cfg.show_cat) { 'Visible' } else { 'Collapsed' }
+    if ([string]$Cat.Visibility -ne $show) { $Cat.Visibility = $show }
+    $new = @($all | Where-Object { $script:seen[$_.session_id] -ne $_.since } | ForEach-Object { $_.eff })
+    $mood = if (@($all | Where-Object { $_.eff -eq 'needs' }).Count) { 'needs' } elseif ($new -contains 'error') { 'error' }
+            elseif (@($all | Where-Object { $_.eff -eq 'working' }).Count) { 'working' } elseif ($new -contains 'done') { 'done' } else { 'sleep' }
+    if ($mood -ne $script:catMood) { $script:catMood = $mood; if (-not $script:catJoy) { $script:catStep = 0; Show-CatFrame } }
+    Sync-CatTimer
+}
+$Cat.Add_MouseLeftButtonUp({ param($sender, $e) $e.Handled = $true; Start-CatJoy })
+$win.Add_IsVisibleChanged({ Sync-CatTimer })
+
 function Update-View {
     $all = @(Read-Sessions)
     $script:lastAll = $all
 
     # alert when a session starts to need you, finishes or fails
     $quiet = Test-Snoozed
+    $changed = @{}
     foreach ($s in $all) {
         $p = $script:prev[$s.session_id]
+        if (-not $script:first -and $p -ne $s.eff) { $changed[$s.session_id] = $true; if ($s.eff -eq 'done') { Start-CatJoy } }
         $script:prev[$s.session_id] = $s.eff
         if ($script:first -or $quiet -or $p -eq $s.eff -or $s.eff -notin $alerting) { continue }
         $isDesk = $s.source -eq 'claude-desktop'
@@ -714,6 +808,7 @@ function Update-View {
         if (Test-AutoReturn $s) { Start-Return $s }
     }
     Update-Bell
+    Update-Cat $all
     $script:first = $false
 
     $n = @{ needs = 0; error = 0; done = 0; working = 0; stopped = 0; idle = 0 }
@@ -743,7 +838,17 @@ function Update-View {
         $List.Visibility = 'Collapsed'; $Empty.Visibility = 'Collapsed'; $BtnMin.Content = [string][char]0x25A1
     } else {
         $BtnMin.Content = [string][char]0x2013
-        foreach ($s in $all) { $List.Children.Add((New-Row $s)) | Out-Null }
+        foreach ($s in $all) {
+            $row = New-Row $s
+            if ($changed[$s.session_id] -and [System.Windows.SystemParameters]::ClientAreaAnimation) {
+                # a quick fade-in, once, for a session whose state just changed
+                $fade = New-Object System.Windows.Media.Animation.DoubleAnimation(0.25, 1, [TimeSpan]::FromMilliseconds(300))
+                $fade.FillBehavior = 'Stop'
+                [System.Windows.Media.Animation.Timeline]::SetDesiredFrameRate($fade, 20)
+                $row.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $fade)
+            }
+            $List.Children.Add($row) | Out-Null
+        }
         $List.Visibility = if ($all.Count) { 'Visible' } else { 'Collapsed' }
         $Empty.Visibility = if ($all.Count) { 'Collapsed' } else { 'Visible' }
     }
@@ -863,6 +968,7 @@ function Show-Settings {
     <TextBlock Style="{StaticResource Head}" Text="Window"/>
     <CheckBox x:Name="auto_start_pager" Content="_Open when a Claude session starts (plugin)"/>
     <CheckBox x:Name="start_collapsed" Content="Start as a t_hin bar"/>
+    <CheckBox x:Name="show_cat" Content="Show the _cat"/>
     <DockPanel Margin="0,4"><TextBox x:Name="hide_after_hours" DockPanel.Dock="Right" Width="110" AutomationProperties.Name="Hide sessions after hours"/><TextBlock Style="{StaticResource Lab}" Text="Hide sessions untouched for (hours)"/></DockPanel>
     <TextBlock Style="{StaticResource Head}" Text="Shortcuts"/>
     <DockPanel Margin="0,4"><TextBox x:Name="hotkey_jump" DockPanel.Dock="Right" Width="160" AutomationProperties.Name="Shortcut: open the session waiting for you"/><TextBlock Style="{StaticResource Lab}" Text="Open the session waiting for you"/></DockPanel>
@@ -879,7 +985,7 @@ function Show-Settings {
 "@
     $w = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $x))
     $script:setWin = $w
-    foreach ($n in 'sound', 'toast_cli_sessions', 'toast_desktop_sessions', 'auto_return_all', 'auto_start_pager', 'start_collapsed') { $w.FindName($n).IsChecked = [bool]$cfg.$n }
+    foreach ($n in 'sound', 'toast_cli_sessions', 'toast_desktop_sessions', 'auto_return_all', 'auto_start_pager', 'start_collapsed', 'show_cat') { $w.FindName($n).IsChecked = [bool]$cfg.$n }
     foreach ($n in 'auto_return_delay_seconds', 'hide_after_hours', 'hotkey_jump', 'hotkey_toggle') { $w.FindName($n).Text = [string]$cfg.$n }
     $w.FindName('ignore_folders').Text = @($cfg.ignore_folders) -join "`r`n"
     $w.FindName('Save').Add_Click({ try { Save-Settings } catch { $script:setWin.FindName('Problem').Text = "Could not save: $_" } })
@@ -890,7 +996,7 @@ function Show-Settings {
 function Save-Settings {
     $w = $script:setWin; $problem = $w.FindName('Problem'); $problem.Text = ''
     $new = @{}
-    foreach ($n in 'sound', 'toast_cli_sessions', 'toast_desktop_sessions', 'auto_return_all', 'auto_start_pager', 'start_collapsed') { $new[$n] = [bool]$w.FindName($n).IsChecked }
+    foreach ($n in 'sound', 'toast_cli_sessions', 'toast_desktop_sessions', 'auto_return_all', 'auto_start_pager', 'start_collapsed', 'show_cat') { $new[$n] = [bool]$w.FindName($n).IsChecked }
     $delay = 0; $hours = 0.0
     if (-not [int]::TryParse($w.FindName('auto_return_delay_seconds').Text.Trim(), [ref]$delay) -or $delay -lt 0 -or $delay -gt 600) { $problem.Text = 'Seconds before switching must be a whole number from 0 to 600.'; return }
     if (-not [double]::TryParse($w.FindName('hide_after_hours').Text.Trim(), [ref]$hours) -or -not ($hours -gt 0 -and $hours -le 72)) { $problem.Text = 'Hours must be more than 0 and at most 72.'; return }

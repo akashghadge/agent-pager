@@ -25,6 +25,8 @@ app and in terminals, and tells you when one **finishes** or **needs you**.
 - **Quiet time:** click the bell for 30 minutes without sounds, pop-ups or bring-me-back. Right-click the header
   for 1 hour or until you turn alerts back on. The list keeps updating meanwhile.
 - **Settings:** click the gear.
+- **The cat** shows how things are going: it taps along while Claude works, waves when a session needs you, hops when one
+  finishes and sleeps when nothing is going on. Click to pet it. You can turn it off in the settings.
 - **Background work:** a finished session also shows how many tasks were still running in the background when Claude replied.
 - Follows you across Windows virtual desktops and remembers where you dragged it. Plays a sound on changes. Collapse it to a thin bar with **–**.
 - **✕ quits** the window, and it stays closed until you next sign in to Windows or open it yourself (see below).
@@ -97,6 +99,7 @@ Click the gear in the window. Everything is stored in `%USERPROFILE%\.claude\age
 | `sound` | `true` | Sound when a session finishes or needs you |
 | `snooze_until` | empty | Set by quiet time: a date and time, or `off` until you turn alerts back on |
 | `start_collapsed` | `false` | Start as a thin bar |
+| `show_cat` | `true` | The cat on top of the window (it stays still if Windows animations are off) |
 | `hide_after_hours` | `12` | Hide sessions untouched this long |
 | `ignore_folders` | `[]` | Never track sessions in these folders |
 | `hotkey_jump` / `hotkey_toggle` | `Ctrl+Alt+J` / `Ctrl+Alt+K` | Shortcut keys |
