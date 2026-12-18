@@ -16,6 +16,8 @@ app and in terminals, and tells you when one **finishes** or **needs you**.
 | 🔵 **Working** | Shows the current step: "Editing api.py", "Searching the web", "Running tests"... |
 | ⚪ **Stopped** | You pressed Esc. No alert, just so you know it isn't working. |
 
+- **Same names as in Claude:** each row shows the session's own title, and follows when you rename it.
+  Until Claude has named a session, you see the start of your first message.
 - **Click a row** to open that exact session (desktop app), or its terminal window and tab.
 - **↩ "Bring me back"**: turn it on for a session and, when that session finishes or needs you,
   a 5-second countdown (with **Go now** / **Cancel**) appears, then the pager switches you to it.

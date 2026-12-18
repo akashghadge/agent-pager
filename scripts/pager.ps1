@@ -593,6 +593,46 @@ function Get-Activity([string]$path, [datetime]$mtime) {
     return $c
 }
 
+# The session's own title, as Claude shows it. Claude adds it to the transcript again and again:
+# "custom-title" (the app's title, or one you typed) wins over "ai-title". The first look reads the
+# end of the file; after that only what was added, at most every 4 s.
+$script:titles = @{}   # transcript path -> @{ t = mtime; at = when read; pos = read up to here; custom; ai }
+function Get-Title([string]$path, [datetime]$mtime) {
+    $c = $script:titles[$path]
+    if (-not $c) { $c = @{ t = [datetime]::MinValue; at = [datetime]::MinValue; pos = [long]-1; custom = $null; ai = $null }; $script:titles[$path] = $c }
+    if ($c.t -ne $mtime -and ([datetime]::UtcNow - $c.at).TotalSeconds -ge 4) {
+        $c.at = [datetime]::UtcNow
+        try {
+            $fs = New-Object IO.FileStream($path, 'Open', 'Read', 'ReadWrite,Delete')
+            try {
+                $len = $fs.Length
+                if ($c.pos -gt $len) { $c.pos = [long]-1 }   # file was replaced
+                $sizes = if ($c.pos -ge 0) { , [Math]::Min($len - $c.pos, 4194304) } else { 65536, 4194304 }
+                foreach ($size in $sizes) {
+                    $n = [int][Math]::Min($len, $size)
+                    [void]$fs.Seek($len - $n, 'Begin')
+                    $buf = New-Object byte[] $n; $got = $fs.Read($buf, 0, $n)
+                    $end = if ($got) { [Array]::LastIndexOf($buf, [byte]10, $got - 1) + 1 } else { 0 }   # whole lines only
+                    $text = [Text.Encoding]::UTF8.GetString($buf, 0, $end)
+                    foreach ($kind in 'custom', 'ai') {
+                        $mark = "{`"type`":`"$kind-title`""
+                        $i = $text.LastIndexOf($mark, [StringComparison]::Ordinal)
+                        while ($i -gt 0 -and $text[$i - 1] -ne "`n") { $i = $text.LastIndexOf($mark, $i - 1, [StringComparison]::Ordinal) }
+                        if ($i -lt 0) { continue }
+                        $d = $text.Substring($i, $text.IndexOf("`n", $i) - $i) | ConvertFrom-Json
+                        $v = (([string]$d."${kind}Title") -replace '\s+', ' ').Trim()
+                        $c[$kind] = if ($v.Length -gt 80) { $v.Substring(0, 79) + [char]0x2026 } else { $v }
+                    }
+                    if ($c.custom -or $n -eq $len) { break }
+                }
+                $c.pos = $len - $n + $end
+                $c.t = $mtime
+            } finally { $fs.Dispose() }
+        } catch {}
+    }
+    if ($c.custom) { $c.custom } else { $c.ai }
+}
+
 $script:files = @{}      # state file name -> @{ t = write time; s = session }
 $script:returns = @{}    # sessions marked "bring me back"
 $script:nextSweep = [datetime]::MinValue
@@ -627,7 +667,7 @@ function Read-Sessions {
             if (-not $c -or $c.t -ne $f.LastWriteTimeUtc) {
                 $s = Read-Text $f.FullName | ConvertFrom-Json
                 $from = if ($s.prompt_at) { $s.prompt_at } else { $s.updated }
-                $s | Add-Member -Force -NotePropertyMembers @{ eff = $s.state; step = $null; sinceDt = [datetime]$s.since; updatedDt = [datetime]$s.updated; promptDt = [datetime]$from }
+                $s | Add-Member -Force -NotePropertyMembers @{ eff = $s.state; step = $null; firstLabel = $s.label; sinceDt = [datetime]$s.since; updatedDt = [datetime]$s.updated; promptDt = [datetime]$from }
                 $c = @{ t = $f.LastWriteTimeUtc; s = $s }
             }
             $live[$f.Name] = $c
@@ -652,11 +692,14 @@ function Read-Sessions {
             }
             if ($upd -lt $cut -and $eff -ne 'needs') { continue }
             $s.eff = $eff; $s.step = $step
+            # same name as in Claude; until it has one, the start of your first message
+            $title = if ($s.transcript -and $mt.Year -gt 1601) { Get-Title $s.transcript $mt } else { $null }
+            $s.label = if ($title) { $title } else { $s.firstLabel }
             $out += $s
         } catch {}
     }
     $script:files = $live
-    if ($sweep) { foreach ($k in @($script:stepCache.Keys)) { if (-not $paths[$k]) { $script:stepCache.Remove($k) } } }
+    if ($sweep) { foreach ($k in @($script:stepCache.Keys)) { if (-not $paths[$k]) { $script:stepCache.Remove($k) } }; foreach ($k in @($script:titles.Keys)) { if (-not $paths[$k]) { $script:titles.Remove($k) } } }
     $out | Sort-Object @{ e = { $order[$_.eff] } }, @{ e = { $_.sinceDt }; Descending = $true }
 }
 
