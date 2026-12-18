@@ -21,11 +21,15 @@ app and in terminals, and tells you when one **finishes** or **needs you**.
 - **Click a row** to open that exact session (desktop app), or its terminal window and tab.
 - **↩ "Bring me back"**: turn it on for a session and, when that session finishes or needs you,
   a 5-second countdown (with **Go now** / **Cancel**) appears, then the pager switches you to it.
+- **Take me back:** after you reply, the window you were in before comes back, with the same countdown. It waits while you
+  type, and stops if you click Cancel, carry on working in Claude or switch windows yourself.
 - **Shortcuts:** `Ctrl+Alt+J` opens the session that has waited longest for you; `Ctrl+Alt+K` shows/hides the window.
 - **Right-click a row:** mark seen, hide, stop tracking this session, or stop tracking its folder.
 - **Right-click the header:** quiet times, bring-me-back for every session, track everything again, settings.
 - **Quiet time:** click the bell for 30 minutes without sounds, pop-ups or bring-me-back. Right-click the header
   for 1 hour or until you turn alerts back on. The list keeps updating meanwhile.
+- **Old sessions leave by themselves:** 2 hours after you saw or stopped them, 12 hours if you never looked. One that
+  needs you stays up to 3 days. Right-click the header to clear finished ones now. They come back when used again.
 - **Settings:** click the gear.
 - **The cat** shows how things are going: it taps along while Claude works, waves when a session needs you, hops when one
   finishes and sleeps when nothing is going on. Click to pet it. You can turn it off in the settings.
@@ -103,10 +107,12 @@ Click the gear in the window. Everything is stored in `%USERPROFILE%\.claude\age
 | `start_collapsed` | `false` | Start as a thin bar |
 | `show_cat` | `true` | The cat on top of the window (it stays still if Windows animations are off) |
 | `hide_after_hours` | `12` | Hide sessions untouched this long |
+| `hide_seen_after_hours` | `2` | The same, for sessions you have seen or stopped |
 | `ignore_folders` | `[]` | Never track sessions in these folders |
 | `hotkey_jump` / `hotkey_toggle` | `Ctrl+Alt+J` / `Ctrl+Alt+K` | Shortcut keys |
 | `auto_return_all` | `false` | Bring me back for every session |
-| `auto_return_delay_seconds` | `5` | Countdown before switching (0 = immediately) |
+| `auto_return_delay_seconds` | `5` | Countdown before switching (0 = immediately; going back always waits 1 second) |
+| `take_me_back` | `true` | After you reply, go back to the window you were in before |
 | `auto_start_pager` | `true` | Plugin: open the window when a Claude session starts |
 
 ## Uninstall
@@ -130,6 +136,8 @@ Click the gear in the window. Everything is stored in `%USERPROFILE%\.claude\age
 - If no window can be found for a session, you hear a beep.
 - Hooks run in the background (`async`), so they never slow Claude down. All state stays on your PC
   in `%USERPROFILE%\.claude\agent-pager\sessions\`; nothing is sent anywhere.
+  Stored per session: its folder, the start of your last message and one line of Claude's reply. Deleted when the
+  session ends, or after 3 days.
 
 ## Files
 

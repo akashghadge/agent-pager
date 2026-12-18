@@ -55,7 +55,7 @@ try {
             if ($logon -and $closedAt -gt $logon) { $auto = $false } else { [IO.File]::Delete($closedFile) }
         }
         if ($auto -and -not $isRunning -and [IO.File]::Exists($pager)) {
-            try { Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @('-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', "`"$pager`"") } catch { }
+            try { Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden -ArgumentList @('-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', "`"$pager`"") } catch { }
         }
     }
 
@@ -170,6 +170,7 @@ try {
             $isWake = $p -match '^\s*<(wake|relay|task-notification|system-reminder|command-[\w-]+|local-command-[\w-]+|[a-z]+(-[a-z0-9]+)+)[\s>/]'
             if (-not $isWake) {
                 $st.prompt = Short $p 140
+                Set-Field $st 'user_prompt_at' $hookStartIso   # you wrote this one yourself
                 # first real prompt names the session (replaces the folder-name placeholder)
                 $fromCwd = $st.PSObject.Properties['label_from_cwd'] -and $st.label_from_cwd
                 if (-not $st.label -or $fromCwd) { $st.label = Short $p 60; Set-Field $st 'label_from_cwd' $false }

@@ -23,6 +23,8 @@ $root     = Join-Path $env:USERPROFILE '.claude\agent-pager'
 $sessDir  = Join-Path $root 'sessions'
 $cfgFile  = Join-Path $root 'config.json'
 New-Item -ItemType Directory -Force $sessDir | Out-Null
+# started from a project's folder: step out of it, so you can still move or delete it
+[Environment]::CurrentDirectory = $env:USERPROFILE; Set-Location -LiteralPath $env:USERPROFILE
 
 # ---------- single instance ----------
 # Local\ = per Windows logon session, so other users on the same PC get their own pager
@@ -82,6 +84,23 @@ public static class PagerWin {
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder b, int n);
     public static bool IsForeground(IntPtr h) { return GetForegroundWindow() == h; }
+    public static IntPtr Foreground() { return GetForegroundWindow(); }
+    [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder b, int n);
+    public static int PidOf(IntPtr h) { uint p; GetWindowThreadProcessId(h, out p); return (int)p; }
+    public static string TitleOf(IntPtr h) { var b = new StringBuilder(1024); GetWindowText(h, b, 1024); return b.ToString(); }
+    // the desktop and the taskbar: not something to go back to
+    public static bool IsShell(IntPtr h) {
+        var b = new StringBuilder(256); GetClassName(h, b, 256); string c = b.ToString();
+        return c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd";
+    }
+    [StructLayout(LayoutKind.Sequential)] struct LastInput { public uint size; public uint time; }
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput i);
+    // how long ago the keyboard or mouse was last used (not what was pressed)
+    public static double IdleSeconds() {
+        var i = new LastInput(); i.size = 8;
+        return GetLastInputInfo(ref i) ? unchecked((uint)Environment.TickCount - i.time) / 1000.0 : 0;
+    }
     // visible windows of a process, frontmost first, with their titles
     public static List<KeyValuePair<IntPtr, string>> Windows(int pid) {
         var r = new List<KeyValuePair<IntPtr, string>>();
@@ -145,6 +164,7 @@ function New-DefaultConfig {
         sound                  = $true
         snooze_until           = ''       # no sounds, pop-ups or bring-me-back until then; 'off' = until turned back on
         hide_after_hours       = 12       # hide sessions untouched this long
+        hide_seen_after_hours  = 2        # the same, for ones you have seen or stopped
         start_collapsed        = $false
         show_cat               = $true    # the cat on top of the window
         auto_start_pager       = $true    # plugin: open this window whenever a Claude session starts
@@ -153,6 +173,7 @@ function New-DefaultConfig {
         hotkey_toggle          = 'Ctrl+Alt+K'   # show / hide the pager
         auto_return_all        = $false   # "bring me back" for every session, not just the ones you mark
         auto_return_delay_seconds = 5     # countdown (with Cancel) before switching you; 0 = switch at once
+        take_me_back           = $true    # after you reply, go back to the window you were in before
     }
 }
 $cfg = New-DefaultConfig
@@ -186,7 +207,7 @@ function Test-Snoozed {
 }
 function Set-Snooze([string]$until) {
     Save-Config @{ snooze_until = $until }
-    if ($until) { $script:pending = $null; Update-ReturnBar }
+    if ($until) { $script:pending = $null; $script:came = $null; Update-ReturnBar }
     Update-Bell
 }
 function Update-Bell {
@@ -227,7 +248,7 @@ function Show-Toast([string]$title, [string]$body) {
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Claude Agent Pager" Width="300" SizeToContent="Height"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
-        Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize" FontFamily="Segoe UI Variable Display, Segoe UI">
+        Topmost="True" ShowActivated="False" ShowInTaskbar="False" ResizeMode="NoResize" FontFamily="Segoe UI Variable Display, Segoe UI">
   <Window.Resources>
     <Style TargetType="Button"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
       <Grid><Border Background="{TemplateBinding Background}" CornerRadius="6"/><Border x:Name="Glow" Background="White" CornerRadius="6" Opacity="0"/>
@@ -303,8 +324,8 @@ $BtnBell = $win.FindName('BtnBell'); $BtnGear = $win.FindName('BtnGear'); $Snooz
 $BtnBell.Add_Click({ Set-Snooze $(if (Test-Snoozed) { '' } else { (Get-Date).AddMinutes(30).ToString('o') }) })
 $BtnGear.Add_Click({ Show-Settings })
 $ReturnBar = $win.FindName('ReturnBar'); $ReturnText = $win.FindName('ReturnText')
-$win.FindName('BtnGoNow').Add_Click({ if ($script:pending) { Complete-Return $script:pending.s; Update-View } })
-$win.FindName('BtnCancelReturn').Add_Click({ $script:pending = $null; Update-ReturnBar })
+$win.FindName('BtnGoNow').Add_Click({ if ($script:pending) { if ($script:pending.back) { Complete-Back } else { Complete-Return $script:pending.s }; Update-View } })
+$win.FindName('BtnCancelReturn').Add_Click({ if ($script:pending.back) { $script:came = $null }; $script:pending = $null; Update-ReturnBar })
 
 $script:collapsed = [bool]$cfg.start_collapsed
 $posFile = Join-Path $root 'position.json'
@@ -365,8 +386,10 @@ $labels = @{ needs = 'Needs you'; error = 'Stopped by an error'; done = 'Done'; 
 $order  = @{ needs = 0; error = 1; done = 2; working = 3; stopped = 4; idle = 5 }
 $alerting = 'needs', 'error', 'done'   # states that call you back
 
-$script:prev = @{}       # session_id -> last effective state
+$script:prev = @{}       # session_id -> last effective state and its start, so a turn shorter than our 2 s is noticed too
 $script:seen = @{}       # session_id -> 'since' value the user acknowledged
+$script:seenAt = @{}     # session_id -> when
+function Set-Seen($s) { $script:seen[$s.session_id] = $s.since; $script:seenAt[$s.session_id] = Get-Date }
 $script:first = $true
 $script:lastSig = $null
 
@@ -423,6 +446,7 @@ function Focus-Claude($s) {
         if ($s.source -eq 'claude-desktop' -and $s.host_session -match '^local_[A-Za-z0-9-]{1,64}$') {
             # bring the Claude window forward, then use the app's own deep link to open exactly this session
             $cw = Get-Process -Name 'claude' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+            if ($cw) { $script:claudeWin = $cw.MainWindowHandle }
             [PagerWin]::Bring($(if ($cw) { $cw.MainWindowHandle } else { [IntPtr]::Zero }))
             Start-Process "claude://code/continue?session=$($s.host_session)"
             return
@@ -436,6 +460,7 @@ function Focus-Claude($s) {
                 $h = [PagerWin]::ConsoleOwner($c.Id, [ref]$title)
                 if ($h -ne [IntPtr]::Zero) {
                     try { Select-TerminalTab $h $c.Id $title } catch { Write-PagerLog "tab not selected: $_" }
+                    $script:claudeWin = $h
                     [PagerWin]::Bring($h)
                     return
                 }
@@ -446,6 +471,7 @@ function Focus-Claude($s) {
             $p = Get-Process -Id ([int]$s.window_pid) -ErrorAction SilentlyContinue
             if ($p -and $p.ProcessName -ne 'explorer' -and $p.MainWindowHandle -ne 0) {
                 $h = Find-AppWindow $p $s.cwd
+                $script:claudeWin = $h
                 [PagerWin]::Bring($h)
                 # Claude's VS Code extension: its own link opens this session's tab. The editor gives
                 # the link to its frontmost window, so wait until that is the right one.
@@ -471,9 +497,84 @@ function Set-AutoReturn($s, [bool]$on) {
     $f = Join-Path $sessDir "$($s.session_id).autoreturn"
     if ($on) { [IO.File]::WriteAllText($f, ''); $script:returns[$s.session_id] = $true } else { [IO.File]::Delete($f); $script:returns.Remove($s.session_id) }
 }
-$script:pending = $null   # @{ s = session; at = time to switch }
+$script:pending = $null   # @{ s = session; at = time to switch }, or @{ back = $true; s = session; from = start time; hide }
+
+# ---------- "take me back to what I was doing" ----------
+# The pager remembers the window you were in when it opened a session. Once you have replied there
+# (a new message, or an answer Claude was waiting for) it brings that window back.
+$script:came = $null               # @{ from, to = windows; toPid; id = session; at; eff; away }
+$script:claudeWin = [IntPtr]::Zero  # set by Focus-Claude: the window it brought forward
+$script:otherWin = [IntPtr]::Zero   # last window in front that isn't ours
+function Note-OtherWindow {
+    $h = [PagerWin]::Foreground()
+    if ($h -eq [IntPtr]::Zero -or [PagerWin]::PidOf($h) -eq $PID) { return }
+    $script:otherWin = if ([PagerWin]::IsShell($h)) { [IntPtr]::Zero } else { $h }
+}
+# the desktop app can have several windows: any of them counts as being at that session
+function Test-SameWindow([IntPtr]$h, $c) { $h -eq $c.to -or ($c.toPid -and [PagerWin]::PidOf($h) -eq $c.toPid) }
+function Open-Session($s) {
+    Set-Seen $s
+    Note-OtherWindow
+    $from = $script:otherWin; $old = $script:came
+    $script:came = $null; $script:claudeWin = [IntPtr]::Zero
+    Focus-Claude $s
+    if (-not $cfg.take_me_back -or $script:claudeWin -eq [IntPtr]::Zero) { return }
+    $new = @{ to = $script:claudeWin; toPid = $(if ($s.source -eq 'claude-desktop') { [PagerWin]::PidOf($script:claudeWin) } else { 0 }); id = $s.session_id; at = Get-Date; eff = $s.eff; away = $null }
+    # going from one session to the next: your own work is still where you first came from
+    if ($old -and (Test-SameWindow $from $old)) { $from = $old.from }
+    if ($from -eq [IntPtr]::Zero -or (Test-SameWindow $from $new)) { return }
+    $new.from = $from
+    $script:came = $new
+}
+function Test-AtClaude {
+    $h = [PagerWin]::Foreground()
+    $h -eq [IntPtr]::Zero -or [PagerWin]::PidOf($h) -eq $PID -or (Test-SameWindow $h $script:came)
+}
+function Get-IdleSeconds { [PagerWin]::IdleSeconds() }
+# every 2 s while we remember a window: have you replied?
+function Watch-Back {
+    $c = $script:came
+    if (-not $c -or $script:pending -or ((Get-Date) - $c.at).TotalSeconds -lt 2) { return }
+    if (-not $cfg.take_me_back -or -not [PagerWin]::IsWindow($c.from)) { $script:came = $null; return }
+    $here = Test-AtClaude
+    # a quick look elsewhere is fine; if you stay away you have moved on by yourself
+    if ($here) { $c.away = $null } elseif (-not $c.away) { $c.away = Get-Date } elseif (((Get-Date) - $c.away).TotalSeconds -gt 30) { $script:came = $null; return }
+    $s = $script:lastAll | Where-Object { $_.session_id -eq $c.id } | Select-Object -First 1
+    if (-not $s -or $s.eff -ne 'working' -or -not ($c.eff -eq 'needs' -or $s.userDt -gt $c.at)) { return }
+    if (-not $here) { $script:came = $null; return }
+    $script:pending = @{ back = $true; s = $s; from = Get-Date; hide = -not $win.IsVisible }
+    $returnTimer.Start()
+    if (-not $win.IsVisible) { $win.Show() }
+    Update-ReturnBar
+}
+function Stop-Back([bool]$forget) {
+    if ($script:pending.hide) { $win.Hide() }
+    $script:pending = $null
+    if ($forget) { $script:came = $null }
+    Update-ReturnBar
+}
+function Complete-Back {
+    $h = $script:came.from
+    Stop-Back $true
+    Write-PagerLog 'back to your own window'
+    if ([PagerWin]::IsWindow($h)) { [PagerWin]::Bring($h) }
+}
+function Update-BackBar {
+    $c = $script:came; $for = ((Get-Date) - $script:pending.from).TotalSeconds
+    if (-not $c -or -not [PagerWin]::IsWindow($c.from) -or -not (Test-AtClaude)) { Stop-Back $true; return }
+    $s = $script:lastAll | Where-Object { $_.session_id -eq $c.id } | Select-Object -First 1
+    if (-not $s -or $s.eff -ne 'working') { Stop-Back $false; return }   # it needs you again, or is done already
+    # counts down only while your hands are still, so it never interrupts your typing
+    $delay = [math]::Max(1, [double]$cfg.auto_return_delay_seconds)
+    $left = [math]::Ceiling($delay - [math]::Min($for, (Get-IdleSeconds)))
+    if ($left -le 0) { Complete-Back; return }
+    if ($for -gt $delay + 30) { Stop-Back $true; return }   # still busy here: you want to stay
+    $ReturnText.Text = "${left}s  Back to $([PagerWin]::TitleOf($c.from))"
+    $ReturnBar.Visibility = 'Visible'
+}
+
 function Start-Return($s) {
-    if ($script:pending) { return }   # one at a time; the rest stay highlighted in the list
+    if ($script:pending -and -not $script:pending.back) { return }   # one at a time; the rest stay highlighted in the list
     $delay = [double]$cfg.auto_return_delay_seconds
     if ($delay -le 0) { Complete-Return $s; return }
     $script:pending = @{ s = $s; at = (Get-Date).AddSeconds($delay) }
@@ -487,11 +588,14 @@ function Complete-Return($s) {
     $script:pending = $null
     $ReturnBar.Visibility = 'Collapsed'
     Write-PagerLog "returning to $($s.session_id)"
-    $script:seen[$s.session_id] = $s.since
-    Focus-Claude $s
+    Open-Session $s
 }
 function Update-ReturnBar {
     if (-not $script:pending) { $returnTimer.Stop(); $ReturnBar.Visibility = 'Collapsed'; return }
+    if ($script:pending.back) { Update-BackBar; return }
+    # you already replied there yourself: nothing to bring you back for
+    $now = $script:lastAll | Where-Object { $_.session_id -eq $script:pending.s.session_id } | Select-Object -First 1
+    if ($now -and $now.eff -notin $alerting) { $script:pending = $null; Update-ReturnBar; return }
     $left = [math]::Ceiling(($script:pending.at - (Get-Date)).TotalSeconds)
     if ($left -le 0) { Complete-Return $script:pending.s; Update-View; return }
     $what = switch ($script:pending.s.eff) { 'needs' { 'needs you' } 'error' { 'stopped' } default { 'is done' } }
@@ -645,7 +749,7 @@ function Test-Gone($s) {
 # Runs every 2 seconds: one directory listing, and only files that changed are read again.
 function Read-Sessions {
     $now = Get-Date; $out = @()
-    $cut = $now.AddHours(-[double]$cfg.hide_after_hours)
+    $cut = $now.AddHours(-[double]$cfg.hide_after_hours); $cutSeen = $now.AddHours(-[double]$cfg.hide_seen_after_hours)
     $sweep = $now -gt $script:nextSweep
     if ($sweep) { $script:nextSweep = $now.AddSeconds(30) }
     $muted = @{}; $marked = @{}; $json = @()
@@ -662,12 +766,13 @@ function Read-Sessions {
     foreach ($f in $json) {
         try {
             $id = $f.Name.Substring(0, $f.Name.Length - 5)
-            if ($muted[$id]) { continue }
+            if ($muted[$id] -or $id -notmatch '^[A-Za-z0-9_-]{1,100}$') { continue }
             $c = $script:files[$f.Name]
             if (-not $c -or $c.t -ne $f.LastWriteTimeUtc) {
                 $s = Read-Text $f.FullName | ConvertFrom-Json
+                $s.session_id = $id   # used in file names and links: only ever the checked name
                 $from = if ($s.prompt_at) { $s.prompt_at } else { $s.updated }
-                $s | Add-Member -Force -NotePropertyMembers @{ eff = $s.state; step = $null; firstLabel = $s.label; sinceDt = [datetime]$s.since; updatedDt = [datetime]$s.updated; promptDt = [datetime]$from }
+                $s | Add-Member -Force -NotePropertyMembers @{ eff = $s.state; step = $null; firstLabel = $s.label; sinceDt = [datetime]$s.since; updatedDt = [datetime]$s.updated; promptDt = [datetime]$from; userDt = $(if ($s.user_prompt_at) { [datetime]$s.user_prompt_at } else { [datetime]::MinValue }) }
                 $c = @{ t = $f.LastWriteTimeUtc; s = $s }
             }
             $live[$f.Name] = $c
@@ -691,6 +796,9 @@ function Read-Sessions {
                 if ($tw -gt $upd) { $upd = $tw }
             }
             if ($upd -lt $cut -and $eff -ne 'needs') { continue }
+            # nothing left to do there: leaves the list sooner
+            $wasSeen = $script:seen[$s.session_id] -eq $s.since
+            if ($upd -lt $cutSeen -and ($eff -in 'stopped', 'idle' -or ($eff -ne 'needs' -and $wasSeen)) -and -not ($wasSeen -and $script:seenAt[$s.session_id] -gt $cutSeen)) { continue }
             $s.eff = $eff; $s.step = $step
             # same name as in Claude; until it has one, the start of your first message
             $title = if ($s.transcript -and $mt.Year -gt 1601) { Get-Title $s.transcript $mt } else { $null }
@@ -707,8 +815,8 @@ function Read-Sessions {
 function Show-RowMenu($s) {
     $on = Test-AutoReturn $s
     $menu = New-Object System.Windows.Controls.ContextMenu
-    $menu.Items.Add((New-MenuItem 'Open session'        $s { param($t) $script:seen[$t.session_id] = $t.since; Focus-Claude $t })) | Out-Null
-    $menu.Items.Add((New-MenuItem 'Mark as seen'        $s { param($t) $script:seen[$t.session_id] = $t.since })) | Out-Null
+    $menu.Items.Add((New-MenuItem 'Open session'        $s { param($t) Open-Session $t })) | Out-Null
+    $menu.Items.Add((New-MenuItem 'Mark as seen'        $s { param($t) Set-Seen $t })) | Out-Null
     $menu.Items.Add((New-MenuItem $(if ($on) { 'Bring me back: turn off' } else { 'Bring me back when it finishes or needs me' }) $s { param($t)
         Set-AutoReturn $t (-not (Test-AutoReturn $t)) })) | Out-Null
     $menu.Items.Add((New-MenuItem 'Hide for now (comes back on next update)' $s { param($t)
@@ -795,7 +903,7 @@ function New-Row($s) {
     $row.Child = $g
     $row.Tag = $s
     $row.Add_MouseLeftButtonUp({ param($sender, $e)
-        $t = $sender.Tag; $script:seen[$t.session_id] = $t.since; Focus-Claude $t; Update-View })
+        Open-Session $sender.Tag; Update-View })
     $row.Add_MouseRightButtonUp({ param($sender, $e) $e.Handled = $true; Show-RowMenu $sender.Tag })
     return $row
 }
@@ -873,9 +981,10 @@ function Update-View {
     $changed = @{}
     foreach ($s in $all) {
         $p = $script:prev[$s.session_id]
-        if (-not $script:first -and $p -ne $s.eff) { $changed[$s.session_id] = $true; if ($s.eff -eq 'done') { Start-CatJoy } }
-        $script:prev[$s.session_id] = $s.eff
-        if ($script:first -or $quiet -or $p -eq $s.eff -or $s.eff -notin $alerting) { continue }
+        $state = "$($s.eff)|$($s.since)"
+        if (-not $script:first -and $p -ne $state) { $changed[$s.session_id] = $true; if ($s.eff -eq 'done') { Start-CatJoy } }
+        $script:prev[$s.session_id] = $state
+        if ($script:first -or $quiet -or $p -eq $state -or $s.eff -notin $alerting) { continue }
         $isDesk = $s.source -eq 'claude-desktop'
         if (($isDesk -and $cfg.toast_desktop_sessions) -or (-not $isDesk -and $cfg.toast_cli_sessions)) {
             $title = switch ($s.eff) { 'needs' { 'Claude needs you' } 'error' { 'Claude stopped' } default { if ([int]$s.background -gt 0) { 'Claude replied, still running in background' } else { 'Claude finished' } } }
@@ -885,6 +994,7 @@ function Update-View {
         if ($s.eff -eq 'needs') { $script:collapsed = $false }   # pop open when you're needed
         if (Test-AutoReturn $s) { Start-Return $s }
     }
+    Watch-Back
     Update-Bell
     Update-Cat $all
     $script:first = $false
@@ -979,8 +1089,7 @@ function Invoke-Jump {
         $target = $now | Where-Object { $_.eff -eq 'done' -and $script:seen[$_.session_id] -ne $_.since } | Sort-Object sinceDt | Select-Object -First 1
     }
     if (-not $target) { [System.Media.SystemSounds]::Beep.Play(); return }
-    $script:seen[$target.session_id] = $target.since
-    Focus-Claude $target
+    Open-Session $target
     Update-View
 }
 function Invoke-Toggle {
@@ -1011,7 +1120,8 @@ $win.Add_SourceInitialized({
     $src = [System.Windows.Interop.HwndSource]::FromHwnd($h)
     $src.AddHook([System.Windows.Interop.HwndSourceHook]{
         param([IntPtr]$hwnd, [int]$msg, [IntPtr]$wParam, [IntPtr]$lParam, [ref]$handled)
-        if ($msg -eq 0x0312) {   # WM_HOTKEY
+        if ($msg -eq 0x0021) { try { Note-OtherWindow } catch {} }   # WM_MOUSEACTIVATE: a click is about to put us in front
+        elseif ($msg -eq 0x0312) {   # WM_HOTKEY
             $handled.Value = $true
             try { if ($wParam.ToInt32() -eq 1) { Invoke-Jump } elseif ($wParam.ToInt32() -eq 2) { Invoke-Toggle } } catch {}
         } elseif ($msg -eq $script:showMsg) {
@@ -1058,12 +1168,14 @@ function Show-Settings {
     <CheckBox x:Name="toast_desktop_sessions" Content="Pop-up for _desktop app sessions (the app has its own too)"/>
     <TextBlock Style="{StaticResource Head}" Text="Bring me back"/>
     <CheckBox x:Name="auto_return_all" Content="_Bring me back for every session"/>
+    <CheckBox x:Name="take_me_back" Content="Take me back to what I was _doing after I reply"/>
     <DockPanel Margin="0,4"><TextBox x:Name="auto_return_delay_seconds" DockPanel.Dock="Right" Width="110" AutomationProperties.Name="Seconds before switching"/><TextBlock Style="{StaticResource Lab}" Text="Seconds before switching (0 = at once)"/></DockPanel>
     <TextBlock Style="{StaticResource Head}" Text="Window"/>
     <CheckBox x:Name="auto_start_pager" Content="_Open when a Claude session starts (plugin)"/>
     <CheckBox x:Name="start_collapsed" Content="Start as a t_hin bar"/>
     <CheckBox x:Name="show_cat" Content="Show the _cat"/>
     <DockPanel Margin="0,4"><TextBox x:Name="hide_after_hours" DockPanel.Dock="Right" Width="110" AutomationProperties.Name="Hide sessions after hours"/><TextBlock Style="{StaticResource Lab}" Text="Hide sessions untouched for (hours)"/></DockPanel>
+    <DockPanel Margin="0,4"><TextBox x:Name="hide_seen_after_hours" DockPanel.Dock="Right" Width="110" AutomationProperties.Name="Hide seen or stopped sessions after hours"/><TextBlock Style="{StaticResource Lab}" Text="The same, once seen or stopped (hours)"/></DockPanel>
     <TextBlock Style="{StaticResource Head}" Text="Shortcuts"/>
     <DockPanel Margin="0,4"><TextBox x:Name="hotkey_jump" DockPanel.Dock="Right" Width="160" AutomationProperties.Name="Shortcut: open the session waiting for you"/><TextBlock Style="{StaticResource Lab}" Text="Open the session waiting for you"/></DockPanel>
     <DockPanel Margin="0,4"><TextBox x:Name="hotkey_toggle" DockPanel.Dock="Right" Width="160" AutomationProperties.Name="Shortcut: show or hide the window"/><TextBlock Style="{StaticResource Lab}" Text="Show or hide the window"/></DockPanel>
@@ -1079,8 +1191,8 @@ function Show-Settings {
 "@
     $w = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $x))
     $script:setWin = $w
-    foreach ($n in 'sound', 'toast_cli_sessions', 'toast_desktop_sessions', 'auto_return_all', 'auto_start_pager', 'start_collapsed', 'show_cat') { $w.FindName($n).IsChecked = [bool]$cfg.$n }
-    foreach ($n in 'auto_return_delay_seconds', 'hide_after_hours', 'hotkey_jump', 'hotkey_toggle') { $w.FindName($n).Text = [string]$cfg.$n }
+    foreach ($n in 'sound', 'toast_cli_sessions', 'toast_desktop_sessions', 'auto_return_all', 'take_me_back', 'auto_start_pager', 'start_collapsed', 'show_cat') { $w.FindName($n).IsChecked = [bool]$cfg.$n }
+    foreach ($n in 'auto_return_delay_seconds', 'hide_after_hours', 'hide_seen_after_hours', 'hotkey_jump', 'hotkey_toggle') { $w.FindName($n).Text = [string]$cfg.$n }
     $w.FindName('ignore_folders').Text = @($cfg.ignore_folders) -join "`r`n"
     $w.FindName('Save').Add_Click({ try { Save-Settings } catch { $script:setWin.FindName('Problem').Text = "Could not save: $_" } })
     $w.FindName('Cancel').Add_Click({ $script:setWin.Close() })
@@ -1090,11 +1202,12 @@ function Show-Settings {
 function Save-Settings {
     $w = $script:setWin; $problem = $w.FindName('Problem'); $problem.Text = ''
     $new = @{}
-    foreach ($n in 'sound', 'toast_cli_sessions', 'toast_desktop_sessions', 'auto_return_all', 'auto_start_pager', 'start_collapsed', 'show_cat') { $new[$n] = [bool]$w.FindName($n).IsChecked }
-    $delay = 0; $hours = 0.0
+    foreach ($n in 'sound', 'toast_cli_sessions', 'toast_desktop_sessions', 'auto_return_all', 'take_me_back', 'auto_start_pager', 'start_collapsed', 'show_cat') { $new[$n] = [bool]$w.FindName($n).IsChecked }
+    $delay = 0; $hours = 0.0; $seenHours = 0.0
     if (-not [int]::TryParse($w.FindName('auto_return_delay_seconds').Text.Trim(), [ref]$delay) -or $delay -lt 0 -or $delay -gt 600) { $problem.Text = 'Seconds before switching must be a whole number from 0 to 600.'; return }
     if (-not [double]::TryParse($w.FindName('hide_after_hours').Text.Trim(), [ref]$hours) -or -not ($hours -gt 0 -and $hours -le 72)) { $problem.Text = 'Hours must be more than 0 and at most 72.'; return }
-    $new.auto_return_delay_seconds = $delay; $new.hide_after_hours = $hours
+    if (-not [double]::TryParse($w.FindName('hide_seen_after_hours').Text.Trim(), [ref]$seenHours) -or -not ($seenHours -gt 0 -and $seenHours -le 72)) { $problem.Text = 'Hours must be more than 0 and at most 72.'; return }
+    $new.auto_return_delay_seconds = $delay; $new.hide_after_hours = $hours; $new.hide_seen_after_hours = $seenHours
     foreach ($n in 'hotkey_jump', 'hotkey_toggle') {
         $v = $w.FindName($n).Text.Trim(); $k = ConvertTo-HotKey $v
         # without Ctrl, Alt or Win it would take over a normal key everywhere
@@ -1126,12 +1239,16 @@ function Show-HeaderMenu {
     [void]$m.Items.Add((New-Object System.Windows.Controls.Separator))
     $every = & $add 'Bring me back for every session' { Save-Config @{ auto_return_all = -not [bool]$cfg.auto_return_all } }
     $every.IsChecked = [bool]$cfg.auto_return_all
+    $back = & $add 'Take me back after I reply' { Save-Config @{ take_me_back = -not [bool]$cfg.take_me_back } }
+    $back.IsChecked = [bool]$cfg.take_me_back
+    [void](& $add 'Clear finished sessions from the list' {
+        $script:lastAll | Where-Object { $_.eff -in 'done', 'error', 'stopped', 'idle' } | ForEach-Object { Remove-Item (Join-Path $sessDir "$($_.session_id).json") -Force -ErrorAction SilentlyContinue } })
     [void](& $add 'Track everything again (clear stopped sessions and folders)' {
         Remove-Item (Join-Path $sessDir '*.muted') -Force -ErrorAction SilentlyContinue
         Save-Config @{ ignore_folders = @() } })
     [void]$m.Items.Add((New-Object System.Windows.Controls.Separator))
     [void](& $add 'Settings...' { Show-Settings })
-    [void](& $add 'Open settings file' { Start-Process notepad.exe $cfgFile })
+    [void](& $add 'Open settings file' { Start-Process "$env:SystemRoot\System32\notepad.exe" "`"$cfgFile`"" })
     $m.Add_Opened({ $script:menuOpen = $true }); $m.Add_Closed({ $script:menuOpen = $false })
     $m.IsOpen = $true
 }

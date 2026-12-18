@@ -71,7 +71,7 @@ switch ($Action) {
         } else {
             Remove-Item $closed -Force -ErrorAction SilentlyContinue
             $pager = Join-Path $PSScriptRoot 'pager.ps1'
-            Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @('-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', "`"$pager`"")
+            Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden -ArgumentList @('-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', "`"$pager`"")
         }
         if (-not (Wait-Until { [PagerControl]::Visible() } 15)) { Write-Host 'The Agent Pager window did not open.'; exit 1 }
         Write-Host 'Agent Pager is open.'
