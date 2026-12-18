@@ -1,0 +1,20 @@
+{
+  "name": "agent-pager",
+  "version": "1.0.0",
+  "description": "A small always-on-top Windows window that shows every Claude Code session (desktop app and terminal): what each is doing, which finished, which needs you. Click to jump to the exact session; optional auto 'bring me back' when a session finishes.",
+  "author": {
+    "name": "akashghadge",
+    "url": "https://github.com/akashghadge"
+  },
+  "icon": ".claude-plugin/icon.png",
+  "keywords": [
+    "notifications",
+    "sessions",
+    "windows",
+    "productivity",
+    "multitasking"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/akashghadge/agent-pager",
+  "repository": "https://github.com/akashghadge/agent-pager"
+}

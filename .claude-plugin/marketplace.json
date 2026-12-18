@@ -1,0 +1,14 @@
+{
+  "name": "agent-pager",
+  "owner": {
+    "name": "akashghadge"
+  },
+  "description": "Agent Pager: a Windows status window for all your Claude Code sessions.",
+  "plugins": [
+    {
+      "name": "agent-pager",
+      "source": "./",
+      "description": "Always-on-top Windows status window for all your Claude Code sessions, with alerts when one finishes or needs you."
+    }
+  ]
+}

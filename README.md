@@ -1,0 +1,115 @@
+# Agent Pager
+
+Give Claude a task, go do something else. Agent Pager is a small always-on-top window
+(bottom-right of your screen) that shows **every Claude Code session**, in the Claude desktop
+app and in terminals, and tells you when one **finishes** or **needs you**.
+
+**Windows 10/11 only.** No installs needed: it uses the PowerShell that ships with Windows.
+
+## What it does
+
+| | |
+|---|---|
+| 🟠 **Needs you** | Claude is waiting for a permission, an answer or a plan approval. Sorted to the top. |
+| 🟢 **Done** | Shows the first line of Claude's answer, so you can decide whether to switch now. |
+| 🔵 **Working** | Shows the current step: "Editing api.py", "Searching the web", "Running tests"... |
+
+- **Click a row** to open that exact session (desktop app), or bring its terminal to the front.
+- **↩ "Bring me back"**: turn it on for a session and, when that session finishes or needs you,
+  a 5-second countdown (with **Go now** / **Cancel**) appears, then the pager switches you to it.
+- **Shortcuts:** `Ctrl+Alt+J` opens the session that has waited longest for you; `Ctrl+Alt+K` shows/hides the window.
+- **Right-click a row:** mark seen, hide, stop tracking this session, or stop tracking its folder.
+- **Right-click the header:** bring-me-back for every session, track everything again, open settings.
+- Follows you across Windows virtual desktops. Plays a sound on changes. Collapse it to a thin bar with **–**.
+- **✕ quits** the window, and it stays closed until you next sign in to Windows. To reopen it sooner,
+  double-click `scripts\start-pager.vbs`.
+
+## Install: option A, as a Claude Code plugin (recommended)
+
+In a terminal:
+
+```powershell
+claude plugin marketplace add akashghadge/agent-pager
+claude plugin install agent-pager@agent-pager
+```
+
+Or paste the prompt from [PROMPT.md](PROMPT.md) into Claude Code and let Claude do it.
+Start a new Claude session and the window opens by itself.
+
+**Update:** run the two commands below, then close the window with **✕** and reopen it with
+`start-pager.vbs` (see below), because an open window keeps running the old version.
+
+```powershell
+claude plugin marketplace update agent-pager
+claude plugin update agent-pager@agent-pager
+```
+
+The plugin's files, including `scripts\start-pager.vbs` and `uninstall.ps1`, are in
+`%USERPROFILE%\.claude\plugins\marketplaces\agent-pager`.
+
+## Install: option B, manual
+
+Download or clone this repository, then in its folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install.ps1            # install and start
+powershell -ExecutionPolicy Bypass -File install.ps1 -Startup   # also open at Windows login
+```
+
+This copies the scripts to `%USERPROFILE%\.claude\agent-pager\` and adds hooks to
+`%USERPROFILE%\.claude\settings.json` (a backup is saved next to it).
+
+**Use A or B, not both,** or every event is recorded twice.
+
+## Settings
+
+`%USERPROFILE%\.claude\agent-pager\config.json` (right-click the header → *Open settings file*).
+Restart the window after editing.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `toast_cli_sessions` | `true` | Windows pop-up for terminal sessions |
+| `toast_desktop_sessions` | `false` | Pop-up for desktop-app sessions (the app already shows its own banners) |
+| `sound` | `true` | Sound when a session finishes or needs you |
+| `hide_after_hours` | `12` | Hide sessions untouched this long |
+| `ignore_folders` | `[]` | Never track sessions in these folders |
+| `hotkey_jump` / `hotkey_toggle` | `Ctrl+Alt+J` / `Ctrl+Alt+K` | Shortcut keys |
+| `auto_return_all` | `false` | Bring me back for every session |
+| `auto_return_delay_seconds` | `5` | Countdown before switching (0 = immediately) |
+| `auto_start_pager` | `true` | Plugin: open the window when a Claude session starts |
+
+## Uninstall
+
+- Plugin: `claude plugin uninstall agent-pager@agent-pager`. This removes the hooks only: the window
+  keeps running and your settings stay in `%USERPROFILE%\.claude\agent-pager\`. To close the window and
+  delete that folder too, also run `uninstall.ps1` from the plugin's files (path above):
+  `powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.claude\plugins\marketplaces\agent-pager\uninstall.ps1"`
+- Manual: `powershell -ExecutionPolicy Bypass -File uninstall.ps1` (add `-KeepData` to keep your settings)
+
+## Good to know
+
+- Only sessions started **after** installing show up. Restart sessions that were already open.
+- Opening the exact desktop-app session uses the Claude app's `claude://code/continue` link, which
+  is not officially documented and could change in a future app update.
+- Windows Terminal has no way to pick a specific tab from outside, so terminal sessions bring the
+  window forward but may not land on the right tab.
+- Hooks run in the background (`async`), so they never slow Claude down. All state stays on your PC
+  in `%USERPROFILE%\.claude\agent-pager\sessions\`; nothing is sent anywhere.
+
+## Files
+
+```
+.claude-plugin/plugin.json       plugin manifest
+.claude-plugin/marketplace.json  lets "claude plugin marketplace add" find it
+hooks/hooks.json                 the Claude Code hooks (plugin install)
+scripts/hook.ps1                 records each session's state
+scripts/pager.ps1                the window
+scripts/start-pager.vbs          opens the window without a console
+install.ps1 / uninstall.ps1      manual install
+PROMPT.md                        prompts to paste into Claude Code
+.claude-plugin/icon.png          plugin icon
+```
+
+## License
+
+[MIT](LICENSE)
