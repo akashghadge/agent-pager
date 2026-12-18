@@ -12,13 +12,23 @@ Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
     Where-Object { $_.CommandLine -match 'agent-pager.*pager\.ps1|-File\s+"?pager\.ps1' -and $_.ProcessId -ne $PID } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Host "Stopped pager window (pid $($_.ProcessId))" }
 
+# The same hook groups without Agent Pager's own hook; other hooks in a group are kept.
+function Remove-OurHooks($groups) {
+    foreach ($g in @($groups)) {
+        if (-not $g) { continue }
+        $others = @($g.hooks | Where-Object { $_ -and $_.command -notmatch 'agent-pager[\\/]+(scripts[\\/]+)?hook\.ps1' })
+        if ($others.Count -eq @($g.hooks).Count) { $g }
+        elseif ($others.Count) { $g.hooks = $others; $g }
+    }
+}
+
 # ---- remove our hooks from settings.json (backup first) ----
 if (Test-Path $settingsFile) {
     Copy-Item $settingsFile "$settingsFile.before-agent-pager-uninstall.bak" -Force
     $s = Get-Content $settingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($s.PSObject.Properties['hooks']) {
         foreach ($p in @($s.hooks.PSObject.Properties)) {
-            $keep = @($p.Value | Where-Object { $_ -and -not (@($_.hooks | Where-Object { $_.command -match 'agent-pager[\\/]+(scripts[\\/]+)?hook\.ps1' }).Count) })
+            $keep = @(Remove-OurHooks $p.Value)
             if ($keep.Count) { $s.hooks | Add-Member -Force NoteProperty $p.Name $keep } else { $s.hooks.PSObject.Properties.Remove($p.Name) }
         }
         if (-not @($s.hooks.PSObject.Properties).Count) { $s.PSObject.Properties.Remove('hooks') }

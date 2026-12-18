@@ -12,15 +12,21 @@ app and in terminals, and tells you when one **finishes** or **needs you**.
 |---|---|
 | 🟠 **Needs you** | Claude is waiting for a permission, an answer or a plan approval. Sorted to the top. |
 | 🟢 **Done** | Shows the first line of Claude's answer, so you can decide whether to switch now. |
+| 🔴 **Failed** | Claude stopped because of an error, such as a usage limit. |
 | 🔵 **Working** | Shows the current step: "Editing api.py", "Searching the web", "Running tests"... |
+| ⚪ **Stopped** | You pressed Esc. No alert, just so you know it isn't working. |
 
-- **Click a row** to open that exact session (desktop app), or bring its terminal to the front.
+- **Click a row** to open that exact session (desktop app), or its terminal window and tab.
 - **↩ "Bring me back"**: turn it on for a session and, when that session finishes or needs you,
   a 5-second countdown (with **Go now** / **Cancel**) appears, then the pager switches you to it.
 - **Shortcuts:** `Ctrl+Alt+J` opens the session that has waited longest for you; `Ctrl+Alt+K` shows/hides the window.
 - **Right-click a row:** mark seen, hide, stop tracking this session, or stop tracking its folder.
-- **Right-click the header:** bring-me-back for every session, track everything again, open settings.
-- Follows you across Windows virtual desktops. Plays a sound on changes. Collapse it to a thin bar with **–**.
+- **Right-click the header:** quiet times, bring-me-back for every session, track everything again, settings.
+- **Quiet time:** click the bell for 30 minutes without sounds, pop-ups or bring-me-back. Right-click the header
+  for 1 hour or until you turn alerts back on. The list keeps updating meanwhile.
+- **Settings:** click the gear.
+- **Background work:** a finished session also shows how many tasks were still running in the background when Claude replied.
+- Follows you across Windows virtual desktops and remembers where you dragged it. Plays a sound on changes. Collapse it to a thin bar with **–**.
 - **✕ quits** the window, and it stays closed until you next sign in to Windows or open it yourself (see below).
 
 ## Open and close it
@@ -81,14 +87,16 @@ This copies the scripts to `%USERPROFILE%\.claude\agent-pager\` and adds hooks t
 
 ## Settings
 
-`%USERPROFILE%\.claude\agent-pager\config.json` (right-click the header → *Open settings file*).
-Restart the window after editing.
+Click the gear in the window. Everything is stored in `%USERPROFILE%\.claude\agent-pager\config.json`
+(right-click the header → *Open settings file*). Changes in the file are picked up within a few seconds.
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `toast_cli_sessions` | `true` | Windows pop-up for terminal sessions |
 | `toast_desktop_sessions` | `false` | Pop-up for desktop-app sessions (the app already shows its own banners) |
 | `sound` | `true` | Sound when a session finishes or needs you |
+| `snooze_until` | empty | Set by quiet time: a date and time, or `off` until you turn alerts back on |
+| `start_collapsed` | `false` | Start as a thin bar |
 | `hide_after_hours` | `12` | Hide sessions untouched this long |
 | `ignore_folders` | `[]` | Never track sessions in these folders |
 | `hotkey_jump` / `hotkey_toggle` | `Ctrl+Alt+J` / `Ctrl+Alt+K` | Shortcut keys |
@@ -109,8 +117,12 @@ Restart the window after editing.
 - Only sessions started **after** installing show up. Restart sessions that were already open.
 - Opening the exact desktop-app session uses the Claude app's `claude://code/continue` link, which
   is not officially documented and could change in a future app update.
-- Windows Terminal has no way to pick a specific tab from outside, so terminal sessions bring the
-  window forward but may not land on the right tab.
+- Terminal sessions open the exact window and tab in Windows Terminal. If you renamed the tab yourself,
+  or split it into panes, you get the right window but may have to pick the tab or pane.
+- **VS Code and Cursor:** for Claude in the editor's terminal you get the right editor window, but have to pick
+  the terminal yourself. For the Claude extension, the pager also opens the session's tab (the editor may ask
+  once whether to allow the link).
+- If no window can be found for a session, you hear a beep.
 - Hooks run in the background (`async`), so they never slow Claude down. All state stays on your PC
   in `%USERPROFILE%\.claude\agent-pager\sessions\`; nothing is sent anywhere.
 

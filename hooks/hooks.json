@@ -1,22 +1,28 @@
 {
   "hooks": {
     "SessionStart": [
-      { "hooks": [ { "type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.ps1\"", "timeout": 10, "async": true } ] }
+      {"hooks": [{"type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.ps1\"", "timeout": 10, "async": true}]}
     ],
     "UserPromptSubmit": [
-      { "hooks": [ { "type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.ps1\"", "timeout": 10, "async": true } ] }
+      {"hooks": [{"type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.ps1\"", "timeout": 10, "async": true}]}
     ],
     "Stop": [
-      { "hooks": [ { "type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.ps1\"", "timeout": 10, "async": true } ] }
+      {"hooks": [{"type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.ps1\"", "timeout": 10, "async": true}]}
+    ],
+    "StopFailure": [
+      {"hooks": [{"type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.ps1\"", "timeout": 10, "async": true}]}
+    ],
+    "Interrupt": [
+      {"hooks": [{"type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.ps1\"", "timeout": 10, "async": true}]}
     ],
     "Notification": [
-      { "hooks": [ { "type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.ps1\"", "timeout": 10, "async": true } ] }
+      {"hooks": [{"type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.ps1\"", "timeout": 10, "async": true}]}
     ],
     "SessionEnd": [
-      { "hooks": [ { "type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.ps1\"", "timeout": 10, "async": true } ] }
+      {"hooks": [{"type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.ps1\"", "timeout": 10, "async": true}]}
     ],
     "PreToolUse": [
-      { "matcher": "AskUserQuestion|ExitPlanMode", "hooks": [ { "type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.ps1\"", "timeout": 10, "async": true } ] }
+      {"matcher": "AskUserQuestion|ExitPlanMode", "hooks": [{"type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.ps1\"", "timeout": 10, "async": true}]}
     ]
   }
 }

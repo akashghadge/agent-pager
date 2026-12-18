@@ -26,15 +26,23 @@ if (-not $s.PSObject.Properties['hooks']) { $s | Add-Member NoteProperty hooks (
 
 $hookPath = (Join-Path $target 'hook.ps1') -replace '\\', '/'
 $cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$hookPath`""
-$isOurs = { param($g) @($g.hooks | Where-Object { $_.command -match 'agent-pager[\\/]+(scripts[\\/]+)?hook\.ps1' }).Count -gt 0 }
+# The same hook groups without Agent Pager's own hook; other hooks in a group are kept.
+function Remove-OurHooks($groups) {
+    foreach ($g in @($groups)) {
+        if (-not $g) { continue }
+        $others = @($g.hooks | Where-Object { $_ -and $_.command -notmatch 'agent-pager[\\/]+(scripts[\\/]+)?hook\.ps1' })
+        if ($others.Count -eq @($g.hooks).Count) { $g }
+        elseif ($others.Count) { $g.hooks = $others; $g }
+    }
+}
 
 $events = [ordered]@{
-    SessionStart = $null; UserPromptSubmit = $null; Stop = $null; Notification = $null; SessionEnd = $null
+    SessionStart = $null; UserPromptSubmit = $null; Stop = $null; StopFailure = $null; Notification = $null; SessionEnd = $null
     PreToolUse = 'AskUserQuestion|ExitPlanMode'
 }
 foreach ($ev in $events.Keys) {
     $existing = @()
-    if ($s.hooks.PSObject.Properties[$ev]) { $existing = @($s.hooks.$ev | Where-Object { $_ -and -not (& $isOurs $_) }) }
+    if ($s.hooks.PSObject.Properties[$ev]) { $existing = @(Remove-OurHooks $s.hooks.$ev) }
     $entry = [ordered]@{}
     if ($events[$ev]) { $entry.matcher = $events[$ev] }
     $entry.hooks = @([ordered]@{ type = 'command'; command = $cmd; timeout = 10; async = $true })
