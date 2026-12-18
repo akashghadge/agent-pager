@@ -1,5 +1,7 @@
 # Agent Pager
 
+**[Website, demo video and guide: agent-pager.akashghadge.com](https://agent-pager.akashghadge.com)**
+
 Give Claude a task, go do something else. Agent Pager is a small always-on-top window
 (bottom-right of your screen) that shows **every Claude Code session**, in the Claude desktop
 app and in terminals, and tells you when one **finishes** or **needs you**.
@@ -68,12 +70,13 @@ claude plugin install agent-pager@agent-pager
 Or paste the prompt from [PROMPT.md](PROMPT.md) into Claude Code and let Claude do it.
 Start a new Claude session and the window opens by itself.
 
-**Update:** run the two commands below, then start a new Claude session and type
+**Update:** run the three commands below one after the other (your settings are kept), then start a new Claude session and type
 `/agent-pager:close` and `/agent-pager:open`, because an open window keeps running the old version.
 
 ```powershell
 claude plugin marketplace update agent-pager
-claude plugin update agent-pager@agent-pager
+claude plugin uninstall agent-pager@agent-pager
+claude plugin install agent-pager@agent-pager
 ```
 
 The plugin's files, including `uninstall.ps1`, are in
