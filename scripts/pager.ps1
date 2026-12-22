@@ -171,6 +171,11 @@ function New-DefaultConfig {
         ignore_folders         = @()      # sessions in these folders (and below) are never tracked
         hotkey_jump            = 'Ctrl+Alt+J'   # open the session that has waited longest for you
         hotkey_toggle          = 'Ctrl+Alt+K'   # show / hide the pager
+        hotkey_next            = 'Ctrl+Alt+Right'   # open the next session in the list ('' = off)
+        hotkey_prev            = 'Ctrl+Alt+Left'    # open the previous session ('' = off)
+        number_hotkeys         = $true    # Ctrl+Alt+1 to 9 open the session in that row
+        fade_after_seconds     = 30       # fade when not used for this long (0 = never)
+        fade_opacity           = 35       # how much is left when faded (percent)
         auto_return_all        = $false   # "bring me back" for every session, not just the ones you mark
         auto_return_delay_seconds = 5     # countdown (with Cancel) before switching you; 0 = switch at once
         take_me_back           = $true    # after you reply, go back to the window you were in before
@@ -512,8 +517,10 @@ function Note-OtherWindow {
 }
 # the desktop app can have several windows: any of them counts as being at that session
 function Test-SameWindow([IntPtr]$h, $c) { $h -eq $c.to -or ($c.toPid -and [PagerWin]::PidOf($h) -eq $c.toPid) }
+$script:lastOpened = ''   # session id: where next / previous start from
 function Open-Session($s) {
     Set-Seen $s
+    $script:lastOpened = $s.session_id
     Note-OtherWindow
     $from = $script:otherWin; $old = $script:came
     $script:came = $null; $script:claudeWin = [IntPtr]::Zero
@@ -543,6 +550,7 @@ function Watch-Back {
     if (-not $s -or $s.eff -ne 'working' -or -not ($c.eff -eq 'needs' -or $s.userDt -gt $c.at)) { return }
     if (-not $here) { $script:came = $null; return }
     $script:pending = @{ back = $true; s = $s; from = Get-Date; hide = -not $win.IsVisible }
+    Wake-Pager
     $returnTimer.Start()
     if (-not $win.IsVisible) { $win.Show() }
     Update-ReturnBar
@@ -578,6 +586,7 @@ function Start-Return($s) {
     $delay = [double]$cfg.auto_return_delay_seconds
     if ($delay -le 0) { Complete-Return $s; return }
     $script:pending = @{ s = $s; at = (Get-Date).AddSeconds($delay) }
+    Wake-Pager
     Write-PagerLog "countdown started for $($s.session_id)"
     $returnTimer.Start()
     $script:collapsed = $false
@@ -832,7 +841,7 @@ function Show-RowMenu($s) {
     $menu.IsOpen = $true
 }
 
-function New-Row($s) {
+function New-Row($s, [int]$num) {
     $c = $colors[$s.eff]
     $acked = ($script:seen[$s.session_id] -eq $s.since)
     $row = New-Object System.Windows.Controls.Border
@@ -849,11 +858,21 @@ function New-Row($s) {
     $where = switch ($s.source) { 'claude-desktop' { 'app' } 'claude-vscode' { 'editor' } default { 'terminal' } }
     $detail = if ($s.eff -in $alerting -and $s.message) { $s.message } elseif ($s.eff -eq 'working' -and $s.step) { $s.step } else { $labels[$s.eff] }
     if ($s.eff -eq 'done' -and [int]$s.background -gt 0) { $detail = "$([int]$s.background) still running $([char]0x00B7) $detail" }
-    $row.ToolTip = "$($s.prompt)`n$detail`n$($s.cwd) ($where)`nClick: open session  -  Right-click: more options"
+    $keys = if ($num) { "  -  Ctrl+Alt+${num}: open" } else { '' }
+    $row.ToolTip = "$($s.prompt)`n$detail`n$($s.cwd) ($where)`nClick: open session  -  Right-click: more options$keys"
 
     $g = New-Object System.Windows.Controls.Grid
     $g.Tag = $edge
-    foreach ($w in 'Auto', '*', 'Auto') { $cd = New-Object System.Windows.Controls.ColumnDefinition; $cd.Width = $w; $g.ColumnDefinitions.Add($cd) }
+    foreach ($w in 'Auto', 'Auto', '*', 'Auto') { $cd = New-Object System.Windows.Controls.ColumnDefinition; $cd.Width = $w; $g.ColumnDefinitions.Add($cd) }
+
+    # its number shortcut: Ctrl+Alt+1 opens the top row
+    if ($num) {
+        $nt = New-Object System.Windows.Controls.TextBlock
+        $nt.Text = [string]$num; $nt.FontSize = 9.5; $nt.Foreground = Brush '#9AA2CF'; $nt.Width = 8; $nt.Margin = '0,0,3,0'
+        $nt.VerticalAlignment = 'Center'; $nt.TextAlignment = 'Center'
+        [System.Windows.Automation.AutomationProperties]::SetName($nt, "Ctrl+Alt+$num")
+        $g.Children.Add($nt) | Out-Null
+    }
 
     $dot = New-Object System.Windows.Controls.Border
     $size = if ($slim) { 16 } else { 24 }
@@ -865,7 +884,7 @@ function New-Row($s) {
     $ic.Foreground = Brush $(if ($s.eff -in 'stopped', 'idle') { '#D5DAF5' } else { '#141832' })
     $ic.HorizontalAlignment = 'Center'; $ic.VerticalAlignment = 'Center'
     $dot.Child = $ic
-    [System.Windows.Controls.Grid]::SetColumn($dot, 0); $g.Children.Add($dot) | Out-Null
+    [System.Windows.Controls.Grid]::SetColumn($dot, 1); $g.Children.Add($dot) | Out-Null
 
     $sp = New-Object System.Windows.Controls.StackPanel
     $t1 = New-Object System.Windows.Controls.TextBlock
@@ -879,7 +898,7 @@ function New-Row($s) {
     $sp.VerticalAlignment = 'Center'
     [void]$sp.Children.Add($t1)
     if (-not $slim) { [void]$sp.Children.Add($t2) }
-    [System.Windows.Controls.Grid]::SetColumn($sp, 1); $g.Children.Add($sp) | Out-Null
+    [System.Windows.Controls.Grid]::SetColumn($sp, 2); $g.Children.Add($sp) | Out-Null
 
     $right = New-Object System.Windows.Controls.StackPanel
     $right.Margin = '6,0,0,0'; $right.HorizontalAlignment = 'Right'; $right.VerticalAlignment = 'Center'; $right.Orientation = 'Horizontal'
@@ -898,7 +917,7 @@ function New-Row($s) {
         $e.Handled = $true   # don't also open the session
         Set-AutoReturn $sender.Tag (-not (Test-AutoReturn $sender.Tag)); Update-View })
     $right.Children.Add($age) | Out-Null; $right.Children.Add($ret) | Out-Null
-    [System.Windows.Controls.Grid]::SetColumn($right, 2); $g.Children.Add($right) | Out-Null
+    [System.Windows.Controls.Grid]::SetColumn($right, 3); $g.Children.Add($right) | Out-Null
 
     $row.Child = $g
     $row.Tag = $s
@@ -972,6 +991,43 @@ function Update-Cat($all) {
 $Cat.Add_MouseLeftButtonUp({ param($sender, $e) $e.Handled = $true; Start-CatJoy })
 $win.Add_IsVisibleChanged({ Sync-CatTimer })
 
+# ---------- fade when unused ----------
+# One timer that is restarted whenever the window is used; it fades the window when it runs out.
+$fadeTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:faded = $false
+function Get-WholeSetting([string]$name, [int]$min, [int]$max, [int]$default) {
+    $v = 0
+    if (-not [int]::TryParse([string]$cfg.$name, [ref]$v)) { return $default }
+    return [math]::Min($max, [math]::Max($min, $v))
+}
+function Set-PagerOpacity([double]$to, [int]$ms) {
+    $prop = [System.Windows.UIElement]::OpacityProperty
+    if ($ms -le 0 -or -not [System.Windows.SystemParameters]::ClientAreaAnimation) { $win.BeginAnimation($prop, $null); $win.Opacity = $to; return }
+    $a = New-Object System.Windows.Media.Animation.DoubleAnimation($to, [TimeSpan]::FromMilliseconds($ms))
+    [System.Windows.Media.Animation.Timeline]::SetDesiredFrameRate($a, 30)
+    $win.BeginAnimation($prop, $a)
+}
+# solid again, and start waiting from now
+function Wake-Pager {
+    if ($script:faded) { $script:faded = $false; Set-PagerOpacity 1 150 }
+    $fadeTimer.Stop()
+    $secs = Get-WholeSetting 'fade_after_seconds' 0 3600 30
+    if ($secs -gt 0) { $fadeTimer.Interval = [TimeSpan]::FromSeconds($secs); $fadeTimer.Start() }
+}
+# never while you are using it, or while it is counting down to switch you
+function Test-FadeBlocked { [bool]($win.IsMouseOver -or $script:menuOpen -or $script:setWin -or $script:pending -or -not $win.IsVisible) }
+$fadeTimer.Add_Tick({
+    try {
+        $fadeTimer.Stop()
+        if (Test-FadeBlocked) { Wake-Pager; return }
+        $script:faded = $true
+        Set-PagerOpacity ((Get-WholeSetting 'fade_opacity' 10 100 35) / 100) 600
+    } catch { Write-PagerLog "fade failed: $_" }
+})
+$win.Add_MouseEnter({ try { Wake-Pager } catch { Write-PagerLog "fade failed: $_" } })
+$win.Add_MouseLeave({ try { Wake-Pager } catch { Write-PagerLog "fade failed: $_" } })
+$win.Add_IsVisibleChanged({ if ($win.IsVisible) { try { Wake-Pager } catch { Write-PagerLog "fade failed: $_" } } })
+
 function Update-View {
     $all = @(Read-Sessions)
     $script:lastAll = $all
@@ -982,7 +1038,11 @@ function Update-View {
     foreach ($s in $all) {
         $p = $script:prev[$s.session_id]
         $state = "$($s.eff)|$($s.since)"
-        if (-not $script:first -and $p -ne $state) { $changed[$s.session_id] = $true; if ($s.eff -eq 'done') { Start-CatJoy } }
+        if (-not $script:first -and $p -ne $state) {
+            $changed[$s.session_id] = $true
+            if ($s.eff -eq 'done') { Start-CatJoy }
+            if ($s.eff -in $alerting) { Wake-Pager }   # solid again, even during quiet time
+        }
         $script:prev[$s.session_id] = $state
         if ($script:first -or $quiet -or $p -eq $state -or $s.eff -notin $alerting) { continue }
         $isDesk = $s.source -eq 'claude-desktop'
@@ -1023,7 +1083,7 @@ function Update-View {
 
     # Rebuild the rows only when something visible changed: a rebuild every tick closes
     # tooltips you're hovering.
-    $sig = [string]$script:collapsed + '|' + (@($all | ForEach-Object {
+    $sig = [string]$script:collapsed + '|' + [string][bool]$cfg.number_hotkeys + '|' + (@($all | ForEach-Object {
         $on = Test-AutoReturn $_
         $acked = $script:seen[$_.session_id] -eq $_.since
         '{0}~{1}~{2}~{3}~{4}~{5}~{6}~{7}~{8}~{9}' -f $_.session_id, $_.eff, $_.label, $_.message, $_.step, (Format-Age $_.sinceDt), $acked, $on, $_.prompt, $_.background
@@ -1036,8 +1096,10 @@ function Update-View {
         $List.Visibility = 'Collapsed'; $Empty.Visibility = 'Collapsed'; $BtnMin.Content = [string][char]0x25A1
     } else {
         $BtnMin.Content = [string][char]0x2013
+        $i = 0
         foreach ($s in $all) {
-            $row = New-Row $s
+            $i++
+            $row = New-Row $s $(if ($cfg.number_hotkeys -and $i -le 9) { $i } else { 0 })
             if ($changed[$s.session_id] -and [System.Windows.SystemParameters]::ClientAreaAnimation) {
                 # a quick fade-in, once, for a session whose state just changed
                 $fade = New-Object System.Windows.Media.Animation.DoubleAnimation(0.25, 1, [TimeSpan]::FromMilliseconds(300))
@@ -1095,23 +1157,81 @@ function Invoke-Jump {
 function Invoke-Toggle {
     if ($win.IsVisible) { $win.Hide() } else { $win.Show(); $win.Topmost = $true }
 }
+# Ctrl+Alt+1 to 9: the session in that row, in the order shown
+function Invoke-Row([int]$n) {
+    $rows = @($script:lastAll)
+    if ($n -lt 1 -or $n -gt $rows.Count) { [System.Media.SystemSounds]::Beep.Play(); return }
+    Open-Session $rows[$n - 1]
+    Update-View
+}
+# next (+1) / previous (-1) from the last session you opened, round and round
+function Invoke-Step([int]$dir) {
+    $rows = @($script:lastAll)
+    if (-not $rows.Count) { [System.Media.SystemSounds]::Beep.Play(); return }
+    $at = -1
+    for ($j = 0; $j -lt $rows.Count; $j++) { if ($rows[$j].session_id -eq $script:lastOpened) { $at = $j; break } }
+    $to = if ($at -lt 0) { if ($dir -gt 0) { 0 } else { $rows.Count - 1 } } else { ($at + $dir + $rows.Count) % $rows.Count }
+    Open-Session $rows[$to]
+    Update-View
+}
+# Plain hashtable, id -> shortcut ('' = off). 1-4 named ones, 11-19 number row, 21-29 number pad.
+function Get-HotKeyList {
+    $keys = @{ 1 = [string]$cfg.hotkey_jump; 2 = [string]$cfg.hotkey_toggle; 3 = [string]$cfg.hotkey_next; 4 = [string]$cfg.hotkey_prev }
+    if ($cfg.number_hotkeys) { foreach ($n in 1..9) { $keys[10 + $n] = "Ctrl+Alt+$n"; $keys[20 + $n] = "Ctrl+Alt+NumPad$n" } }
+    return $keys
+}
+function Get-HotKeySpecs { "$($cfg.hotkey_jump)|$($cfg.hotkey_toggle)|$($cfg.hotkey_next)|$($cfg.hotkey_prev)|$([bool]$cfg.number_hotkeys)" }
+function Get-HotKeyName([int]$id) {
+    switch ($id) { 1 { 'jump' } 2 { 'toggle' } 3 { 'next' } 4 { 'previous' } default { if ($id -gt 20) { "numpad $($id - 20)" } else { "row $($id - 10)" } } }
+}
+# a moment later, one line: which shortcut, where it took you, which app is in front (its name only)
+function Start-HotKeyLog([int]$id) {
+    $t = New-Object System.Windows.Threading.DispatcherTimer
+    $t.Interval = [TimeSpan]::FromMilliseconds(1500)
+    $t.Tag = Get-HotKeyName $id
+    $t.Add_Tick({ param($sender, $e)
+        $sender.Stop()
+        try {
+            $fg = [PagerWin]::Foreground(); $app = 'none'
+            if ($fg -ne [IntPtr]::Zero) { $p = Get-Process -Id ([PagerWin]::PidOf($fg)) -ErrorAction SilentlyContinue; $app = if ($p) { $p.ProcessName } else { 'unknown' } }
+            Write-PagerLog "shortcut $($sender.Tag): last opened $(if ($script:lastOpened) { $script:lastOpened } else { 'none' }), in front $app"
+        } catch { Write-PagerLog "shortcut log failed: $_" }
+    })
+    $t.Start()
+}
+function Invoke-HotKey([int]$id) {
+    Wake-Pager
+    switch ($id) {
+        1 { Invoke-Jump }
+        2 { Invoke-Toggle }
+        3 { Invoke-Step 1 }
+        4 { Invoke-Step -1 }
+        default { if ($id -gt 10 -and $id -lt 30) { Invoke-Row ($id % 10) } }
+    }
+    Start-HotKeyLog $id
+}
 # sent by control.ps1 ("agent-pager open") when the window is already running
 $script:showMsg = [int][PagerKeys]::RegisterWindowMessage('ClaudeAgentPagerShow')
 $script:hkStatus = @()
 # returns the shortcuts another program already uses
 function Register-HotKeys {
     $script:hkStatus = @(); $failed = @()
-    $script:hkSpecs = "$($cfg.hotkey_jump)|$($cfg.hotkey_toggle)"
-    $keys = @{ 1 = $cfg.hotkey_jump; 2 = $cfg.hotkey_toggle }
-    foreach ($id in $keys.Keys) {
-        [void][PagerKeys]::UnregisterHotKey($script:hwnd, $id)
+    $script:hkSpecs = Get-HotKeySpecs
+    foreach ($id in @(1, 2, 3, 4) + (11..19) + (21..29)) { [void][PagerKeys]::UnregisterHotKey($script:hwnd, $id) }
+    $keys = Get-HotKeyList
+    foreach ($id in ($keys.Keys | Sort-Object)) {
+        if (-not $keys[$id]) { continue }   # turned off
         $k = ConvertTo-HotKey $keys[$id]
         $ok = $k -and [PagerKeys]::RegisterHotKey($script:hwnd, $id, $k.mods, $k.vk)
         if (-not $ok) { $failed += $keys[$id] }
         $script:hkStatus += "$($keys[$id]): $(if ($ok) { 'ok' } else { 'FAILED (in use by another app?)' })"
     }
     $script:hkStatus | Set-Content (Join-Path $root 'hotkeys.log') -Encoding UTF8
-    $Header.ToolTip = "$($cfg.hotkey_jump): open the session waiting longest for you`n$($cfg.hotkey_toggle): show / hide this window`nRight-click: options"
+    $tip = @("$($cfg.hotkey_jump): open the session waiting longest for you", "$($cfg.hotkey_toggle): show / hide this window")
+    if ($cfg.hotkey_next) { $tip += "$($cfg.hotkey_next): open the next session" }
+    if ($cfg.hotkey_prev) { $tip += "$($cfg.hotkey_prev): open the previous session" }
+    if ($cfg.number_hotkeys) { $tip += 'Ctrl+Alt+1 to 9: open the session in that row' }
+    $Header.ToolTip = ($tip + 'Right-click: options') -join "`n"
     return , $failed
 }
 $win.Add_SourceInitialized({
@@ -1123,10 +1243,11 @@ $win.Add_SourceInitialized({
         if ($msg -eq 0x0021) { try { Note-OtherWindow } catch {} }   # WM_MOUSEACTIVATE: a click is about to put us in front
         elseif ($msg -eq 0x0312) {   # WM_HOTKEY
             $handled.Value = $true
-            try { if ($wParam.ToInt32() -eq 1) { Invoke-Jump } elseif ($wParam.ToInt32() -eq 2) { Invoke-Toggle } } catch {}
+            $id = $wParam.ToInt32()
+            try { Invoke-HotKey $id } catch { Write-PagerLog "shortcut $(Get-HotKeyName $id) failed: $_" }
         } elseif ($msg -eq $script:showMsg) {
             $handled.Value = $true
-            try { $script:collapsed = $false; $win.Show(); $win.Topmost = $true; Update-View } catch {}
+            try { $script:collapsed = $false; $win.Show(); $win.Topmost = $true; Wake-Pager; Update-View } catch {}
         }
         return [IntPtr]::Zero
     })
@@ -1136,7 +1257,8 @@ $win.Add_SourceInitialized({
 function Sync-Config {
     if ([IO.File]::GetLastWriteTimeUtc($cfgFile) -eq $script:cfgStamp) { return }
     if (-not (Import-Config)) { return }   # half-typed: keep what we have until it is valid again
-    if ($script:hkSpecs -ne "$($cfg.hotkey_jump)|$($cfg.hotkey_toggle)") { [void](Register-HotKeys) }
+    if ($script:hkSpecs -ne (Get-HotKeySpecs)) { [void](Register-HotKeys) }
+    Wake-Pager   # the fade settings may have changed
     $script:lastSig = $null
 }
 
@@ -1156,9 +1278,9 @@ function Show-Settings {
         <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/></Grid>
       <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Glow" Property="Opacity" Value="0.16"/></Trigger></ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter></Style>
-    <Style TargetType="CheckBox"><Setter Property="Foreground" Value="#EEEEEE"/><Setter Property="Margin" Value="0,4"/></Style>
+    <Style TargetType="CheckBox"><Setter Property="Foreground" Value="#EEEEEE"/><Setter Property="Margin" Value="0,3"/></Style>
     <Style TargetType="TextBox"><Setter Property="Background" Value="#141832"/><Setter Property="Foreground" Value="#FFFFFF"/><Setter Property="CaretBrush" Value="#EEEEEE"/><Setter Property="BorderBrush" Value="#55FFFFFF"/><Setter Property="Padding" Value="4,2"/></Style>
-    <Style x:Key="Head" TargetType="TextBlock"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="#FFC861"/><Setter Property="FontSize" Value="13"/><Setter Property="Margin" Value="0,10,0,4"/></Style>
+    <Style x:Key="Head" TargetType="TextBlock"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="#FFC861"/><Setter Property="FontSize" Value="13"/><Setter Property="Margin" Value="0,8,0,2"/></Style>
     <Style x:Key="Lab" TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/></Style>
   </Window.Resources>
   <StackPanel Margin="18,8,18,16">
@@ -1174,13 +1296,23 @@ function Show-Settings {
     <CheckBox x:Name="auto_start_pager" Content="_Open when a Claude session starts (plugin)"/>
     <CheckBox x:Name="start_collapsed" Content="Start as a t_hin bar"/>
     <CheckBox x:Name="show_cat" Content="Show the _cat"/>
+    <Grid Margin="0,3">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <TextBlock Style="{StaticResource Lab}" Text="Fade after (seconds, 0 = never)"/>
+      <TextBox x:Name="fade_after_seconds" Grid.Column="1" Width="54" AutomationProperties.Name="Fade after seconds"/>
+      <TextBlock Grid.Column="2" Style="{StaticResource Lab}" Text="to (%)" Margin="8,0,6,0"/>
+      <TextBox x:Name="fade_opacity" Grid.Column="3" Width="44" AutomationProperties.Name="Faded opacity in percent"/>
+    </Grid>
     <DockPanel Margin="0,4"><TextBox x:Name="hide_after_hours" DockPanel.Dock="Right" Width="110" AutomationProperties.Name="Hide sessions after hours"/><TextBlock Style="{StaticResource Lab}" Text="Hide sessions untouched for (hours)"/></DockPanel>
     <DockPanel Margin="0,4"><TextBox x:Name="hide_seen_after_hours" DockPanel.Dock="Right" Width="110" AutomationProperties.Name="Hide seen or stopped sessions after hours"/><TextBlock Style="{StaticResource Lab}" Text="The same, once seen or stopped (hours)"/></DockPanel>
     <TextBlock Style="{StaticResource Head}" Text="Shortcuts"/>
     <DockPanel Margin="0,4"><TextBox x:Name="hotkey_jump" DockPanel.Dock="Right" Width="160" AutomationProperties.Name="Shortcut: open the session waiting for you"/><TextBlock Style="{StaticResource Lab}" Text="Open the session waiting for you"/></DockPanel>
     <DockPanel Margin="0,4"><TextBox x:Name="hotkey_toggle" DockPanel.Dock="Right" Width="160" AutomationProperties.Name="Shortcut: show or hide the window"/><TextBlock Style="{StaticResource Lab}" Text="Show or hide the window"/></DockPanel>
+    <DockPanel Margin="0,4"><TextBox x:Name="hotkey_next" DockPanel.Dock="Right" Width="160" AutomationProperties.Name="Shortcut: open the next session"/><TextBlock Style="{StaticResource Lab}" Text="Next session (empty = off)"/></DockPanel>
+    <DockPanel Margin="0,4"><TextBox x:Name="hotkey_prev" DockPanel.Dock="Right" Width="160" AutomationProperties.Name="Shortcut: open the previous session"/><TextBlock Style="{StaticResource Lab}" Text="Previous session (empty = off)"/></DockPanel>
+    <CheckBox x:Name="number_hotkeys" Content="Ctrl+Alt+1 to 9 open the session in that row (_numbers)"/>
     <TextBlock Style="{StaticResource Head}" Text="Folders to ignore (one per line)"/>
-    <TextBox x:Name="ignore_folders" AcceptsReturn="True" Height="58" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="Folders to ignore"/>
+    <TextBox x:Name="ignore_folders" AcceptsReturn="True" Height="52" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="Folders to ignore"/>
     <TextBlock x:Name="Problem" Foreground="#FFB3C0" TextWrapping="Wrap" Margin="0,8,0,0"/>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
       <Button x:Name="Save" Content="Save" IsDefault="True" Width="80" Padding="0,6" Background="#3D6BFF" Foreground="White" FontWeight="SemiBold" BorderThickness="0"/>
@@ -1191,33 +1323,52 @@ function Show-Settings {
 "@
     $w = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $x))
     $script:setWin = $w
-    foreach ($n in 'sound', 'toast_cli_sessions', 'toast_desktop_sessions', 'auto_return_all', 'take_me_back', 'auto_start_pager', 'start_collapsed', 'show_cat') { $w.FindName($n).IsChecked = [bool]$cfg.$n }
-    foreach ($n in 'auto_return_delay_seconds', 'hide_after_hours', 'hide_seen_after_hours', 'hotkey_jump', 'hotkey_toggle') { $w.FindName($n).Text = [string]$cfg.$n }
+    foreach ($n in 'sound', 'toast_cli_sessions', 'toast_desktop_sessions', 'auto_return_all', 'take_me_back', 'auto_start_pager', 'start_collapsed', 'show_cat', 'number_hotkeys') { $w.FindName($n).IsChecked = [bool]$cfg.$n }
+    foreach ($n in 'auto_return_delay_seconds', 'hide_after_hours', 'hide_seen_after_hours', 'hotkey_jump', 'hotkey_toggle', 'hotkey_next', 'hotkey_prev', 'fade_after_seconds', 'fade_opacity') { $w.FindName($n).Text = [string]$cfg.$n }
     $w.FindName('ignore_folders').Text = @($cfg.ignore_folders) -join "`r`n"
     $w.FindName('Save').Add_Click({ try { Save-Settings } catch { $script:setWin.FindName('Problem').Text = "Could not save: $_" } })
     $w.FindName('Cancel').Add_Click({ $script:setWin.Close() })
-    $w.Add_Closed({ $script:setWin = $null })
+    $w.Add_Closed({ $script:setWin = $null; try { Wake-Pager } catch {} })
     $w.Show(); [void]$w.Activate()
+    Wake-Pager   # solid while you change settings
 }
 function Save-Settings {
     $w = $script:setWin; $problem = $w.FindName('Problem'); $problem.Text = ''
     $new = @{}
-    foreach ($n in 'sound', 'toast_cli_sessions', 'toast_desktop_sessions', 'auto_return_all', 'take_me_back', 'auto_start_pager', 'start_collapsed', 'show_cat') { $new[$n] = [bool]$w.FindName($n).IsChecked }
+    foreach ($n in 'sound', 'toast_cli_sessions', 'toast_desktop_sessions', 'auto_return_all', 'take_me_back', 'auto_start_pager', 'start_collapsed', 'show_cat', 'number_hotkeys') { $new[$n] = [bool]$w.FindName($n).IsChecked }
     $delay = 0; $hours = 0.0; $seenHours = 0.0
     if (-not [int]::TryParse($w.FindName('auto_return_delay_seconds').Text.Trim(), [ref]$delay) -or $delay -lt 0 -or $delay -gt 600) { $problem.Text = 'Seconds before switching must be a whole number from 0 to 600.'; return }
     if (-not [double]::TryParse($w.FindName('hide_after_hours').Text.Trim(), [ref]$hours) -or -not ($hours -gt 0 -and $hours -le 72)) { $problem.Text = 'Hours must be more than 0 and at most 72.'; return }
     if (-not [double]::TryParse($w.FindName('hide_seen_after_hours').Text.Trim(), [ref]$seenHours) -or -not ($seenHours -gt 0 -and $seenHours -le 72)) { $problem.Text = 'Hours must be more than 0 and at most 72.'; return }
+    $fadeAfter = 0; $fadeOp = 0
+    if (-not [int]::TryParse($w.FindName('fade_after_seconds').Text.Trim(), [ref]$fadeAfter) -or $fadeAfter -lt 0 -or $fadeAfter -gt 3600) { $problem.Text = 'Fade after must be a whole number of seconds from 0 to 3600 (0 = never fade).'; return }
+    if (-not [int]::TryParse($w.FindName('fade_opacity').Text.Trim(), [ref]$fadeOp) -or $fadeOp -lt 10 -or $fadeOp -gt 100) { $problem.Text = 'Fade to must be a whole number from 10 to 100 (percent).'; return }
     $new.auto_return_delay_seconds = $delay; $new.hide_after_hours = $hours; $new.hide_seen_after_hours = $seenHours
-    foreach ($n in 'hotkey_jump', 'hotkey_toggle') {
-        $v = $w.FindName($n).Text.Trim(); $k = ConvertTo-HotKey $v
+    $new.fade_after_seconds = $fadeAfter; $new.fade_opacity = $fadeOp
+    $what = @{ hotkey_jump = 'Open the session waiting for you'; hotkey_toggle = 'Show or hide the window'; hotkey_next = 'Next session'; hotkey_prev = 'Previous session' }
+    $taken = @{}   # the keys themselves, so Ctrl+Alt+1 and alt+ctrl+D1 count as the same
+    foreach ($n in 'hotkey_jump', 'hotkey_toggle', 'hotkey_next', 'hotkey_prev') {
+        $v = $w.FindName($n).Text.Trim()
+        if (-not $v -and $n -in 'hotkey_next', 'hotkey_prev') { $new[$n] = ''; continue }   # off
+        $k = ConvertTo-HotKey $v
         # without Ctrl, Alt or Win it would take over a normal key everywhere
-        if (-not $k -or -not ($k.mods -band 0xB)) { $problem.Text = "'$v' is not a shortcut. Use something like Ctrl+Alt+J."; return }
-        $new[$n] = $v
+        if (-not $k -or -not ($k.mods -band 0xB)) { $problem.Text = "$($what[$n]): '$v' is not a shortcut. Use something like Ctrl+Alt+J."; return }
+        $id = "$($k.mods -band 0xF)|$($k.vk)"
+        if ($taken[$id]) { $problem.Text = "$($what[$n]) and $($taken[$id]) use the same keys. Pick a different shortcut."; return }
+        $taken[$id] = $what[$n]; $new[$n] = $v
     }
-    if ($new.hotkey_jump -eq $new.hotkey_toggle) { $problem.Text = 'The two shortcuts must be different.'; return }
+    if ($new.number_hotkeys) {
+        foreach ($d in 1..9) {
+            foreach ($spec in "Ctrl+Alt+$d", "Ctrl+Alt+NumPad$d") {
+                $k = ConvertTo-HotKey $spec; $id = "$($k.mods -band 0xF)|$($k.vk)"
+                if ($taken[$id]) { $problem.Text = "$($taken[$id]) uses $spec, which opens row $d. Pick a different shortcut, or turn the number shortcuts off."; return }
+            }
+        }
+    }
     $new.ignore_folders = @($w.FindName('ignore_folders').Text -split "`r?`n" | ForEach-Object { $_.Trim().Trim('"') } | Where-Object { $_ })
     Save-Config $new
     $failed = Register-HotKeys
+    Wake-Pager
     $script:lastSig = $null
     Update-View
     if ($failed.Count) { $problem.Text = "Saved, but another program already uses $($failed -join ' and '). Pick a different shortcut."; return }
@@ -1264,6 +1415,7 @@ $logFile = New-Object IO.FileInfo (Join-Path $root 'events.log')
 if ($logFile.Exists -and $logFile.Length -gt 200KB) { try { $logFile.Delete() } catch {} }
 
 Update-View
+Wake-Pager
 $timer.Start()
 # drop what was only needed for starting up
 $win.Add_ContentRendered({ [GC]::Collect(); [GC]::WaitForPendingFinalizers(); [GC]::Collect() })

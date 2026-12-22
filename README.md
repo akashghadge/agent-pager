@@ -25,7 +25,19 @@ app and in terminals, and tells you when one **finishes** or **needs you**.
   a 5-second countdown (with **Go now** / **Cancel**) appears, then the pager switches you to it.
 - **Take me back:** after you reply, the window you were in before comes back, with the same countdown. It waits while you
   type, and stops if you click Cancel, carry on working in Claude or switch windows yourself.
-- **Shortcuts:** `Ctrl+Alt+J` opens the session that has waited longest for you; `Ctrl+Alt+K` shows/hides the window.
+- **Shortcuts** (they work from any app):
+
+  | Keys | Does |
+  |---|---|
+  | `Ctrl+Alt+J` | Opens the session that has waited longest for you |
+  | `Ctrl+Alt+K` | Shows / hides the window |
+  | `Ctrl+Alt+1` to `9` | Opens the session in that row (number row or number pad). Each row shows its number. |
+  | `Ctrl+Alt+Right` / `Ctrl+Alt+Left` | Opens the next / previous session in the list, starting from the one you opened last |
+
+  You hear a beep if there is no session for that key. On keyboard layouts where `Ctrl+Alt+` a number types a
+  symbol (such as `@` or `{`), turn off *number shortcuts* in the settings so you can still type it.
+- **Fades when unused:** after 30 seconds without use the window becomes see-through, so it doesn't cover your work.
+  It turns solid again when you point at it, use a shortcut, or a session finishes, fails or needs you.
 - **Right-click a row:** mark seen, hide, stop tracking this session, or stop tracking its folder.
 - **Right-click the header:** quiet times, bring-me-back for every session, track everything again, settings.
 - **Quiet time:** click the bell for 30 minutes without sounds, pop-ups or bring-me-back. Right-click the header
@@ -113,6 +125,10 @@ Click the gear in the window. Everything is stored in `%USERPROFILE%\.claude\age
 | `hide_seen_after_hours` | `2` | The same, for sessions you have seen or stopped |
 | `ignore_folders` | `[]` | Never track sessions in these folders |
 | `hotkey_jump` / `hotkey_toggle` | `Ctrl+Alt+J` / `Ctrl+Alt+K` | Shortcut keys |
+| `hotkey_next` / `hotkey_prev` | `Ctrl+Alt+Right` / `Ctrl+Alt+Left` | Open the next / previous session (empty = off) |
+| `number_hotkeys` | `true` | `Ctrl+Alt+1` to `9` open the session in that row. Turn off if those keys type symbols on your keyboard |
+| `fade_after_seconds` | `30` | Fade the window when it hasn't been used this long (whole seconds, 0 = never, up to 3600) |
+| `fade_opacity` | `35` | How visible it stays when faded, in percent (10 to 100) |
 | `auto_return_all` | `false` | Bring me back for every session |
 | `auto_return_delay_seconds` | `5` | Countdown before switching (0 = immediately; going back always waits 1 second) |
 | `take_me_back` | `true` | After you reply, go back to the window you were in before |

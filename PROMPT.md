@@ -24,7 +24,8 @@ Please install the Agent Pager plugin from https://github.com/akashghadge/agent-
 6. Run: claude plugin list   and confirm agent-pager is installed and enabled.
 7. Tell me to start a NEW Claude session: the Agent Pager window should open in the bottom-right
    corner by itself, and new sessions will appear in it.
-   Remind me of the shortcuts: Ctrl+Alt+J (open the session waiting for me), Ctrl+Alt+K (show/hide).
+   Remind me of the shortcuts: Ctrl+Alt+J (open the session waiting for me), Ctrl+Alt+K (show/hide),
+   Ctrl+Alt+1 to 9 (open the session in that row), Ctrl+Alt+Right / Left (next / previous session).
 ```
 
 ---
